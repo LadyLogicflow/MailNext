@@ -598,6 +598,8 @@ async function main() {
       const spalte = (seite) => doc.getElementById('spalte-' + seite);
       return {
         version: wurzel ? (wurzel.dataset.version || null) : null,
+        teilung: doc.getElementById('layout-teilung') ? doc.getElementById('layout-teilung').value : null,
+        spalten_klasse: doc.querySelector('#layout-gruppe .layout-spalten') ? doc.querySelector('#layout-gruppe .layout-spalten').className : null,
         hinweis_v1: doc.querySelector('.layout-hinweis-v1') ? doc.querySelector('.layout-hinweis-v1').textContent : null,
         format: [...doc.querySelectorAll('input[name="format"]')].map(r => ({wert: r.value, aktiv: r.checked, gesperrt: r.disabled})),
         text_gruppe_sichtbar: sichtbarEl(doc.getElementById('text-gruppe')),
@@ -648,6 +650,7 @@ async function main() {
         r.checked = true; r.dispatchEvent(new win.Event('change', {bubbles: true})); await sleep(900);
       }
       if (op.op === 'betreff') doc.getElementById('newsletter-betreff').value = op.wert;
+      if (op.op === 'teilung') { const t = doc.getElementById('layout-teilung'); t.value = op.wert; t.dispatchEvent(new win.Event('change', {bubbles: true})); }
       if (op.op === 'balken') {
         if (op.text !== undefined) doc.getElementById('layout-balken-text').value = op.text;
         if (op.url !== undefined) doc.getElementById('layout-balken-url').value = op.url;

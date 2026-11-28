@@ -60,6 +60,27 @@ def entwuerfe_anlegen(m):
     return e1, e2, e3
 
 
+def layout_entwurf_anlegen(m):
+    """Ein Layout-Entwurf mit Text links und Bild rechts (0.9.4: mit Aufteilung 2:1, soweit der Stand sie kennt); gibt (Entwurf, Adresse der Browser-Ansicht) zurueck."""
+    import io
+    import bilder
+    import layout
+    from PIL import Image
+    puffer = io.BytesIO()
+    Image.new("RGB", (800, 600), (30, 74, 138)).save(puffer, "JPEG")
+    import mailer
+    mock.patch.object(mailer, "_basis", return_value="http://127.0.0.1:%d" % PORT).start()      # nur fuer diese Fotos: Bilder und Ansicht vom lokalen Testserver
+    m = mandanten.lesen(m["id"])
+    bild = bilder.speichern(m, puffer.getvalue(), "Beispielbild")
+    absatz = "<p>Liebe Leserinnen und Leser, hier stehen die Neuigkeiten des Monats. Der Text steht links und nimmt den groesseren Teil der Breite ein, damit er gut lesbar bleibt.</p>"
+    blocks = {"version": 2, "balken": {"text": "Neues aus dem Dezember", "url": None},
+              "spalten": {"links": [{"typ": "text", "text_html": absatz}, {"typ": "text", "text_html": absatz}], "rechts": [{"typ": "bild", "bild_id": bild["id"], "alt": "Beispielbild", "bildunterschrift": "Ein Beispielbild"}]}}
+    if hasattr(layout, "TEILUNGEN"):
+        blocks["teilung"] = "2:1"
+    e = newsletter.anlegen(m, "Layout-Beispiel", None, "testliste", {}, format="layout", blocks=blocks)
+    return e, newsletter.ansicht_adresse(m, newsletter._ansicht_kennung(newsletter._zeile(m["id"], e["id"])))
+
+
 def main(ziel, praefix=""):
     from playwright.sync_api import sync_playwright
     from werkzeug.serving import make_server
@@ -117,6 +138,21 @@ def main(ziel, praefix=""):
             s.get_by_role("button", name=reiter, exact=True).first.click()
             s.wait_for_timeout(900)
             foto(s, nr + "-" + reiter.lower())
+        # 0.9.4: Layout-Entwurf, oeffentliche Browser-Ansicht und Editor mit Spaltenbreite
+        layout_e, ansicht_url = layout_entwurf_anlegen(m)
+        a = ctx.new_page()
+        a.goto(ansicht_url)
+        a.wait_for_timeout(900)
+        foto(a, "13-ansicht-oeffentlich")
+        s.goto(basis)
+        s.wait_for_timeout(700)
+        s.get_by_text("BSt Next GmbH").first.click()
+        s.wait_for_timeout(700)
+        s.get_by_role("button", name="Newsletter", exact=True).first.click()
+        s.wait_for_timeout(900)
+        s.get_by_text("Layout-Beispiel").first.click()
+        s.wait_for_timeout(1500)
+        foto(s, "14-editor-layout")
         # schmaler Bildschirm (Telefon)
         t = browser.new_context(viewport={"width": 390, "height": 800}, device_scale_factor=2)
         t.add_cookies([{"name": "bst_session", "value": "tok", "url": "http://127.0.0.1:%d" % PORT}])

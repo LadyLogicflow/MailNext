@@ -7,6 +7,8 @@ stapeln die Spalten, Dunkelmodus per color-scheme. Bilder nur vom eigenen Host (
 
 Blockschema version 2 (ab 0.8.0): ``balken`` {text 0-60, url, farbe #rrggbb|null}, ``spalten`` {links: [Block], rechts: [Block]} mit frei gemischten Blöcken je Spalte:
 Textblock {typ "text", text_html, ausrichtung links|blocksatz|zentriert, farbe #rrggbb|null} und Bildblock {typ "bild", bild_id, alt, bildunterschrift, bildunterschrift_farbe, url}.
+Ab 0.9.4 optional ``teilung`` ("50:50", "2:1" = links 2/3 und rechts 1/3, "1:2"); fehlt sie, gilt 2:1 (catrin #20735: auch gespeicherte Layouts ohne Angabe erscheinen rückwirkend so; die gespeicherten Blöcke und ihr Hash bleiben dabei unverändert).
+Die Mail ist 600 px breit; die öffentliche Browser-Ansicht nutzt ANSICHT_BREITE_PX (gleiche Blöcke, breitere Spalten).
 Grenzen: höchstens 20 Blöcke je Spalte, 12 Bilder, 60 000 Zeichen Text insgesamt. Farben nur als exakter Hex-Wert; Stile entstehen ausschließlich hier beim Rendern. Version 1 bleibt unverändert."""
 import html
 import re
@@ -27,7 +29,13 @@ UNTERSCHRIFT_MAX = 200
 URL_MAX = 300
 SPALTE_BILD_PX = 216
 KEYS = {"version", "balken", "text_html", "bilder"}
-KEYS_V2 = {"version", "balken", "spalten"}
+KEYS_V2 = {"version", "balken", "spalten", "teilung"}
+TEILUNG_STANDARD = "2:1"
+TEILUNGEN = {"50:50": (50, 50), "2:1": (66, 34), "1:2": (34, 66)}          # Tabellenbreiten in Prozent (Outlook: width-Attribute, kein Flex/Grid)
+MAIL_BREITE_PX = 600
+ANSICHT_BREITE_PX = 1040                                                 # öffentliche Browser-Ansicht (catrin #20731)
+INNENABSTAND_PX = 24
+SPALTENLUECKE_PX = 24
 BILD_KEYS = {"bild_id", "alt", "bildunterschrift", "url"}
 
 
@@ -90,7 +98,10 @@ def _bild_pruefen(mandant: dict, e, feld: str, erlaubt: set, leer_vorbelegen: bo
 
 def _pruefen_v2(mandant: dict, blocks: dict) -> tuple:
     if set(blocks) - KEYS_V2:
-        raise LayoutFehler("blocks_ungueltig", "blocks (version 2): nur version, balken und spalten erlaubt", "blocks")
+        raise LayoutFehler("blocks_ungueltig", "blocks (version 2): nur version, balken, spalten und teilung erlaubt", "blocks")
+    teilung = blocks.get("teilung", TEILUNG_STANDARD)
+    if teilung not in TEILUNGEN:
+        raise LayoutFehler("teilung_ungueltig", "teilung muss 50:50, 2:1 oder 1:2 sein", "teilung")
     balken = blocks.get("balken") or {}
     if not isinstance(balken, dict) or set(balken) - {"text", "url", "farbe"}:
         raise LayoutFehler("blocks_ungueltig", "balken: nur text, url und farbe erlaubt", "balken")
@@ -136,7 +147,7 @@ def _pruefen_v2(mandant: dict, blocks: dict) -> tuple:
     if not ergebnis["links"] and not ergebnis["rechts"]:
         raise LayoutFehler("blocks_ungueltig", "Mindestens ein Block ist nötig", "spalten")
     sauber_blocks = {"version": 2, "balken": {"text": _einzeilig(balken.get("text"), "balken.text", BALKEN_MAX), "url": _url(balken.get("url"), "balken.url"),
-                                               "farbe": _farbe(balken.get("farbe"), "balken.farbe")}, "spalten": ergebnis}
+                                               "farbe": _farbe(balken.get("farbe"), "balken.farbe")}, "spalten": ergebnis, "teilung": teilung}
     return sauber_blocks, klartext_aus(sauber_blocks)
 
 
@@ -276,14 +287,19 @@ def _bild_html(mandant: dict, bild: dict, max_px: int = SPALTE_BILD_PX) -> str:
     return '<tr><td style="padding:0 0 18px">%s%s</td></tr>' % (img, unterschrift)
 
 
-def _spalten_zeile(mandant: dict, blocks: dict) -> str:
-    """Inhaltszeile der Version 2: zwei gleich breite Spalten mit den Blöcken in Listenreihenfolge; ist eine Spalte leer, nimmt die andere die volle Breite.
-    Auf schmalen Bildschirmen stapeln die Zellen (Klasse sp): links, dann rechts."""
+def _spalten_zeile(mandant: dict, blocks: dict, breite: int = MAIL_BREITE_PX) -> str:
+    """Inhaltszeile der Version 2: zwei Spalten nach ``teilung`` (50:50, 2:1, 1:2) mit den Blöcken in Listenreihenfolge; ist eine Spalte leer, nimmt die andere die volle Breite.
+    Auf schmalen Bildschirmen stapeln die Zellen (Klasse sp): links, dann rechts. ``breite`` ist die Gesamtbreite der Karte (Mail 600, Browser-Ansicht breiter)."""
     d = mandant["design"]
     primaer = d["farbe_primaer"]
     spalten = blocks["spalten"]
     belegt = [n for n in ("links", "rechts") if spalten[n]]
-    breit = SPALTE_VOLL_PX if len(belegt) == 1 else SPALTE_HALB_PX
+    prozent = dict(zip(("links", "rechts"), TEILUNGEN[blocks.get("teilung") or TEILUNG_STANDARD]))
+    nutzbar = breite - 2 * INNENABSTAND_PX
+    if len(belegt) == 1:
+        px = {belegt[0]: nutzbar}
+    else:
+        px = {n: int((nutzbar - SPALTENLUECKE_PX) * prozent[n] / 100) for n in ("links", "rechts")}
 
     def spalte(name):
         zeilen = []
@@ -292,13 +308,13 @@ def _spalten_zeile(mandant: dict, blocks: dict) -> str:
                 zeilen.append('<tr><td class="txt" style="padding:0 0 18px;font-size:16px;color:%s">%s</td></tr>'
                               % (d["farbe_text"], textformat.rendern(b["text_html"], primaer, primaer, b.get("ausrichtung"), b.get("farbe"))))
             else:
-                zeilen.append(_bild_html(mandant, b, breit))
+                zeilen.append(_bild_html(mandant, b, px[name]))
         return '<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0">%s</table>' % "".join(zeilen)
     if len(belegt) == 1:
         zellen = '<td class="sp" width="100%%" valign="top" style="padding:0">%s</td>' % spalte(belegt[0])
     else:
-        zellen = ('<td class="sp" width="50%%" valign="top" style="padding:0 12px 0 0">%s</td><td class="sp" width="50%%" valign="top" style="padding:0 0 0 12px">%s</td>'
-                  % (spalte("links"), spalte("rechts")))
+        zellen = ('<td class="sp" width="%d%%" valign="top" style="padding:0 12px 0 0">%s</td><td class="sp" width="%d%%" valign="top" style="padding:0 0 0 12px">%s</td>'
+                  % (prozent["links"], spalte("links"), prozent["rechts"], spalte("rechts")))
     return '<tr><td style="padding:24px"><table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0"><tr>%s</tr></table></td></tr>' % zellen
 
 
@@ -344,8 +360,8 @@ def kontrast_warnungen(mandant: dict, blocks: dict) -> list:
     return ausgabe
 
 
-def html_rendern(mandant: dict, betreff: str, blocks: dict, einstellungen_url: str | None, ansicht_url: str | None = None) -> str:
-    """Vollständiges Mail-HTML des Layout-Newsletters. ``blocks`` müssen aus ``pruefen`` stammen (bereinigt)."""
+def html_rendern(mandant: dict, betreff: str, blocks: dict, einstellungen_url: str | None, ansicht_url: str | None = None, breite: int = MAIL_BREITE_PX) -> str:
+    """Vollständiges Mail-HTML des Layout-Newsletters. ``blocks`` müssen aus ``pruefen`` stammen (bereinigt). ``breite``: Mail 600 px (Standard), Browser-Ansicht breiter."""
     d = mandant["design"]
     primaer = d["farbe_primaer"]
     schrift = mailer.mandanten.SCHRIFTEN[d["schrift"]]
@@ -359,9 +375,9 @@ def html_rendern(mandant: dict, betreff: str, blocks: dict, einstellungen_url: s
         text_html = bild_zeilen = None
     else:
         text_html = textformat.rendern(blocks["text_html"], primaer, primaer)
-        bild_zeilen = "".join(_bild_html(mandant, b) for b in blocks.get("bilder") or [])
+        bild_zeilen = "".join(_bild_html(mandant, b, round(SPALTE_BILD_PX * (breite - 2 * INNENABSTAND_PX) / (MAIL_BREITE_PX - 2 * INNENABSTAND_PX))) for b in blocks.get("bilder") or [])
     if blocks.get("version") == 2:
-        inhalt_zeile = _spalten_zeile(mandant, blocks)
+        inhalt_zeile = _spalten_zeile(mandant, blocks, breite)
     elif bild_zeilen:
         inhalt_zeile = ('<tr><td style="padding:24px"><table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0"><tr>'
                         '<td class="sp txt" width="62%%" valign="top" style="padding:0 18px 0 0;font-size:16px;color:%s">%s</td>'
@@ -385,10 +401,10 @@ def html_rendern(mandant: dict, betreff: str, blocks: dict, einstellungen_url: s
             '</style></head>'
             '<body style="margin:0;padding:0;background:%s;font-family:%s;color:%s" class="aussen">'
             '<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" class="aussen" style="background:%s"><tr><td align="center" style="padding:24px 12px">'
-            '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%%">%s'
+            '<table role="presentation" width="%d" cellpadding="0" cellspacing="0" border="0" style="max-width:%dpx;width:100%%">%s'
             '<tr><td style="padding:0"><table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" class="karte" '
             'style="background:#ffffff;border-radius:8px;overflow:hidden">'
             '%s%s'
             '<tr><td style="padding:16px 24px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;line-height:1.5">%s</td></tr>'
             '</table></td></tr></table></td></tr></table></body></html>'
-            % (html.escape(betreff), d["farbe_hintergrund"], schrift, d["farbe_text"], d["farbe_hintergrund"], oben, kopf, inhalt_zeile, fuss))
+            % (html.escape(betreff), d["farbe_hintergrund"], schrift, d["farbe_text"], d["farbe_hintergrund"], breite, breite, oben, kopf, inhalt_zeile, fuss))

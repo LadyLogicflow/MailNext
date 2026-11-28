@@ -1414,7 +1414,9 @@ class TestLayoutV2(MN):
                 "links": [{"typ": "text", "text_html": "<p>Hallo <strong>Welt</strong></p>", "ausrichtung": "blocksatz", "farbe": "#336699"},
                           {"typ": "bild", "bild_id": self.b1, "alt": "", "bildunterschrift": "U", "bildunterschrift_farbe": None, "url": "https://example.org/i"}],
                 "rechts": [{"typ": "text", "text_html": "<p>R</p>", "ausrichtung": "links", "farbe": None}],    # gewählt und mit "Standardfarbe" zurückgesetzt: null
-            }})
+            },
+            "teilung": "2:1"})
+
         self.assertIsInstance(post["body"]["blocks"]["spalten"]["links"][1]["bild_id"], int)
         e = self.entwuerfe()
         self.assertEqual((len(e), e[0]["format"], json.loads(e[0]["blocks"])["version"]), (1, "layout", 2))
@@ -1578,6 +1580,31 @@ class TestLayoutV2(MN):
         self.assertEqual(put["body"]["blocks"]["version"], 2)
         self.assertEqual(put["body"]["blocks"]["balken"], {"text": "Geändert", "url": "https://example.org/b", "farbe": "#0b2545"})
         self.assertEqual(put["body"]["blocks"]["spalten"]["links"][0], {"typ": "text", "text_html": '<p>Hallo <span data-farbe="#336699">Welt</span></p>', "ausrichtung": "zentriert", "farbe": "#112233"})
+
+    def test_spaltenbreite_neuer_entwurf_startet_mit_2_zu_1_und_wird_gespeichert(self):
+        self.vorbereiten()
+        o = self.ops(self.neu({"op": "add", "spalte": "links", "typ": "text"}, {"op": "text", "spalte": "links", "index": 0, "html": "<p>A</p>"},
+                              {"op": "add", "spalte": "rechts", "typ": "text"}, {"op": "text", "spalte": "rechts", "index": 0, "html": "<p>R</p>"}, {"op": "speichern"}))
+        z = [x["zustand"] for x in o["schritte"]]
+        self.assertEqual((z[2]["teilung"], z[2]["spalten_klasse"]), ("2:1", "layout-spalten teilung-2-1"))
+        post = [b for b in o["schritte"][-1]["bodies"] if b["m"] == "POST"][0]
+        self.assertEqual(post["body"]["blocks"]["teilung"], "2:1")
+        self.assertEqual(json.loads(self.entwuerfe()[0]["blocks"])["teilung"], "2:1")
+
+    def test_spaltenbreite_aendern_und_alter_entwurf_zeigt_2_zu_1(self):
+        import newsletter
+        m = self.vorbereiten()
+        alt = {"version": 2, "balken": {"text": "", "url": None}, "spalten": {"links": [{"typ": "text", "text_html": "<p>L</p>"}], "rechts": [{"typ": "text", "text_html": "<p>R</p>"}]}}
+        newsletter.anlegen(m, "Alt ohne Teilung", None, "testliste", {}, "layout", alt)
+        o = self.ops([{"op": "oeffnen", "betreff": "Alt ohne Teilung"}, {"op": "teilung", "wert": "1:2"}, {"op": "speichern"}])
+        z = [x["zustand"] for x in o["schritte"]]
+        self.assertEqual((z[0]["teilung"], z[0]["spalten_klasse"]), ("2:1", "layout-spalten teilung-2-1"))          # catrin #20735: auch gespeicherte Entwuerfe ohne Angabe zeigen 2:1
+        self.assertEqual(z[1]["spalten_klasse"], "layout-spalten teilung-1-2")
+        put = [b for b in o["schritte"][2]["bodies"] if b["m"] == "PUT"][0]
+        self.assertEqual((put["s"], put["body"]["blocks"]["teilung"]), (200, "1:2"))
+        self.assertEqual(json.loads(self.entwuerfe()[0]["blocks"])["teilung"], "1:2")
+        o = self.ops([{"op": "oeffnen", "betreff": "Alt ohne Teilung"}])
+        self.assertEqual(o["schritte"][0]["zustand"]["teilung"], "1:2")                                             # nach dem Neuoeffnen gespeichert
 
 
 class TestVersandRate(MN):

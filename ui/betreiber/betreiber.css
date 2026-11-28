@@ -576,7 +576,10 @@ input[type="radio"] {
     .einw-zeile,
     .zwei-panels,
     .form-spalten-innen,
-    .chip-neu {
+    .chip-neu,
+    .layout-spalten,
+    .layout-spalten.teilung-2-1,
+    .layout-spalten.teilung-1-2 {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -932,6 +935,20 @@ form > .form-actions {
     margin: 0.4rem 0;
     font-weight: 500;
     color: var(--ink);
+}
+
+.layout-spalten {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layout-spalten.teilung-2-1 {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.layout-spalten.teilung-1-2 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }
 
 .chips {

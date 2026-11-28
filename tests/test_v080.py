@@ -167,7 +167,9 @@ class TestTextfarbeImText(unittest.TestCase):
 class TestDarstellung(Basis080):
     def test_zwei_spalten_reihenfolge_und_gemischte_bloecke(self):
         m, ids = self.vorbereiten()
-        h = self.html(m, v2([bild(ids[0], alt="LB1"), text("<p>LT1</p>"), bild(ids[1], alt="LB2"), text("<p>LT2</p>")], [text("<p>RT1</p>"), bild(ids[2], alt="RB1")]))
+        b = v2([bild(ids[0], alt="LB1"), text("<p>LT1</p>"), bild(ids[1], alt="LB2"), text("<p>LT2</p>")], [text("<p>RT1</p>"), bild(ids[2], alt="RB1")])
+        b["teilung"] = "50:50"                                                               # seit 0.9.4 ist 2:1 der Standard; dieser Test prüft die gleich breiten Spalten
+        h = self.html(m, b)
         reihenfolge = [h.index(x) for x in ('alt="LB1"', "LT1", 'alt="LB2"', "LT2", "RT1", 'alt="RB1"')]
         self.assertEqual(reihenfolge, sorted(reihenfolge))                                    # links von oben nach unten, dann rechts
         self.assertEqual(h.count('class="sp"'), 2)

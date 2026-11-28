@@ -204,6 +204,12 @@ class TestOberflaecheStatisch(unittest.TestCase):
         for veraltet in ("'Rollen (JSON)'", "'Interessen (JSON)'", "Rollen, Interessen, CORS"):
             self.assertNotIn(veraltet, q, veraltet)
 
+    def test_spaltenbreite_im_layout_editor(self):
+        """v0.9.4 (catrin #20731/#20735): Auswahl Spaltenbreite 50:50 / 2:1 / 1:2, Standard 2:1 auch fuer Entwuerfe ohne Angabe."""
+        q = self.quelle()
+        for muster in ("'layout-teilung'", "teilung: teilungWahl.value", "(daten && daten.teilung) || '2:1'", "layout-spalten"):
+            self.assertIn(muster, q, muster)
+
 
 if __name__ == "__main__":
     unittest.main()

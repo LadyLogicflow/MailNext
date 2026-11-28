@@ -142,7 +142,7 @@ def ansicht_html(slug: str, kennung: str) -> str | None:
     if z is None:
         return None
     import layout
-    return layout.html_rendern(mandant, z["betreff"], _blocks_von(z), None, None)
+    return layout.html_rendern(mandant, z["betreff"], _blocks_von(z), None, None, breite=layout.ANSICHT_BREITE_PX)
 
 
 def layout_vorschau(mandant: dict, betreff, blocks) -> dict:
@@ -183,6 +183,8 @@ def _warnungen(mandant: dict, blocks: dict) -> list:
 
 def _hash(betreff, text, ziel, segment, blocks=None) -> str:
     # Textentwürfe behalten ihren bisherigen Hash; Layout-Entwürfe binden die Blöcke (inkl. Bild-Nummern) in die Freigabe ein
+    if isinstance(blocks, dict) and blocks.get("teilung") == "2:1":                # layout.TEILUNG_STANDARD: "keine Angabe" und "2:1" ergeben denselben Hash (0.9.4, bestehende Entwürfe behalten ihren)
+        blocks = {k: v for k, v in blocks.items() if k != "teilung"}
     roh = json.dumps([betreff, text, ziel, segment] if blocks is None else [betreff, text, ziel, segment, blocks], ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(roh.encode("utf-8")).hexdigest()
 
@@ -247,8 +249,14 @@ def _blocks_pruefen(mandant, blocks):
 
 
 def _blocks_von(z):
-    """Gespeicherte Blöcke eines Layout-Entwurfs, sonst None."""
-    return json.loads(z["blocks"]) if z["format"] == "layout" and z["blocks"] else None
+    """Gespeicherte Blöcke eines Layout-Entwurfs, sonst None. Version 2 ohne ``teilung`` (vor 0.9.4 gespeichert) erscheint mit dem Standard 2:1 (catrin #20735),
+    ohne dass die gespeicherte Zeile oder ihr Hash angefasst wird."""
+    if z["format"] != "layout" or not z["blocks"]:
+        return None
+    blocks = json.loads(z["blocks"])
+    if isinstance(blocks, dict) and blocks.get("version") == 2 and not blocks.get("teilung"):
+        blocks["teilung"] = "2:1"
+    return blocks
 
 
 def _zeile(mandant_id, entwurf_id):

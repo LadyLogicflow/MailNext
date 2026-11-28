@@ -4766,11 +4766,24 @@ function baueLayoutEditorV2(m, entwurf, holeBetreff) {
     balkenGruppeFarbe.appendChild(layoutFeldFehler('balken.farbe'));
     wurzel.appendChild(balkenGruppeFarbe);
 
+    // Aufteilung der zwei Spalten (0.9.4, catrin #20731/#20735): Standard 2/3 : 1/3, auch für gespeicherte Entwürfe ohne Angabe
+    const teilungWahl = document.createElement('select');
+    teilungWahl.id = 'layout-teilung';
+    [['2:1', 'Links breiter: 2/3 : 1/3 (Text links, Bild rechts)'], ['50:50', 'Gleich breit: 50 : 50'], ['1:2', 'Rechts breiter: 1/3 : 2/3 (Bild links, Text rechts)']].forEach(([wert, text]) => {
+        const o = document.createElement('option');
+        o.value = wert;
+        o.textContent = text;
+        teilungWahl.appendChild(o);
+    });
+    teilungWahl.value = (daten && daten.teilung) || '2:1';
+    const teilungGruppe = layoutGruppe('Spaltenbreite', teilungWahl, 'gilt für die Mail und die Browser-Ansicht (die Browser-Ansicht ist breiter); auf dem Handy stehen die Spalten untereinander');
+    wurzel.appendChild(teilungGruppe);
+
     // Zwei Spalten
     const spaltenBox = document.createElement('div');
-    spaltenBox.style.display = 'grid';
-    spaltenBox.style.gridTemplateColumns = 'repeat(auto-fit, minmax(320px, 1fr))';
-    spaltenBox.style.gap = '1rem';
+    const teilungKlasse = () => 'layout-spalten teilung-' + teilungWahl.value.replace(':', '-');
+    spaltenBox.className = teilungKlasse();
+    teilungWahl.addEventListener('change', () => { spaltenBox.className = teilungKlasse(); });
     const spalten = {};
     LAYOUT2_SPALTEN.forEach(([seite, titel]) => {
         const box = document.createElement('div');
@@ -5068,7 +5081,7 @@ function baueLayoutEditorV2(m, entwurf, holeBetreff) {
         if (gesamt === 0) fehler.push({feld: 'spalten', meldung: 'Bitte mindestens einen Block anlegen'});
         if (textGesamt > LAYOUT2_MAX_TEXT_GESAMT) fehler.push({feld: 'spalten', meldung: `Alle Texte zusammen sind zu lang (höchstens ${LAYOUT2_MAX_TEXT_GESAMT} Zeichen)`});
         return {
-            blocks: {version: 2, balken: {text: bt, url: bu || null, farbe: balkenFarbe.gueltig() ? balkenFarbe.lesen() : null}, spalten: ergebnis},
+            blocks: {version: 2, balken: {text: bt, url: bu || null, farbe: balkenFarbe.gueltig() ? balkenFarbe.lesen() : null}, spalten: ergebnis, teilung: teilungWahl.value},
             fehler,
         };
     };
