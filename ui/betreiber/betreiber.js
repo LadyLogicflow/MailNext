@@ -19,6 +19,31 @@ function showToast(message, type = 'info') {
     }, 4000);
 }
 
+// Spalte "Ziel" der Entwurfsliste (catrin #20666, 28.11.2026): nicht nur "abonnenten", sondern die Einschränkung aus dem Segment, damit "an alle" nicht
+// vorgetäuscht wird. Der Versand selbst filtert serverseitig (newsletter.py) und ist davon unberührt.
+const TAGS_MODUS_TEXT = {oder: 'oder', und: 'und', ausser: 'außer'};
+
+function zielKurzform(e) {
+    if (e.ziel !== 'abonnenten') return e.ziel;
+    const seg = e.segment || {};
+    const teile = [];
+    if (Array.isArray(seg.rollen) && seg.rollen.length) teile.push('Rolle ' + seg.rollen.join(', '));
+    if (Array.isArray(seg.interessen) && seg.interessen.length) teile.push('Interesse ' + seg.interessen.join(', '));
+    if (Array.isArray(seg.tags) && seg.tags.length) teile.push('Tag ' + seg.tags.join(', ') + ' (' + (TAGS_MODUS_TEXT[seg.tags_modus || 'oder'] || seg.tags_modus) + ')');
+    else if (seg.tags_modus === 'ohne_tags') teile.push('ohne jeden Tag');
+    return teile.length ? 'abonnenten: ' + teile.join(', ') : 'abonnenten (alle)';
+}
+
+// Tatsächliche Empfängerzahl eines noch nicht freigegebenen Entwurfs, nachgeladen (die Liste erscheint sofort); ohne Zahl bleibt die Kurzform stehen.
+async function zaehleEmpfaenger(m, e, zelle) {
+    try {
+        const v = await apiCall(`/mandanten/${m.id}/entwuerfe/${e.id}/empfaengervorschau`);
+        if (v && typeof v.anzahl === 'number') zelle.textContent = zielKurzform(e) + ' – ' + v.anzahl + ' Empfänger';
+    } catch (err) {
+        // Zahl nicht verfügbar: die Kurzform genügt
+    }
+}
+
 async function apiCall(path, options = {}) {
     const response = await fetch(API_BASE + path, {
         ...options,
@@ -1314,8 +1339,9 @@ async function renderNewsletter(m) {
                 row.appendChild(statusCell);
 
                 const zielCell = document.createElement('td');
-                zielCell.textContent = e.ziel;
+                zielCell.textContent = zielKurzform(e);
                 row.appendChild(zielCell);
+                if (e.ziel === 'abonnenten' && e.status === 'entwurf') zaehleEmpfaenger(m, e, zielCell);
 
                 const erstelltCell = document.createElement('td');
                 erstelltCell.textContent = new Date(e.erstellt).toLocaleString('de-DE');
@@ -1887,7 +1913,12 @@ async function renderNewsletterEditor(m, entwurfId) {
 
         // Tags: Modus (vier Möglichkeiten) und Auswahl; bei "nur ohne jeden Tag" entfällt die Liste
         const gespeicherterModus = entwurf && entwurf.segment ? entwurf.segment.tags_modus : null;
-        if ((tagsData.tags && tagsData.tags.length > 0) || gespeicherterModus === 'ohne_tags') {
+        // Prio-0-Befund 28.11.2026 (catrin #20673): Tags des gespeicherten Entwurfs wurden nur bei EXAKT gleicher Schreibweise wieder angehakt und fehlten sie in der
+        // aktuellen Tag-Liste, verschwanden sie beim naechsten Speichern still -- das Segment wurde leer und der Newsletter ginge an alle. Jetzt: Vergleich ohne
+        // Gross-/Kleinschreibung, und gespeicherte Tags ohne Eintrag in der Liste bleiben als eigener, angehakter Punkt erhalten.
+        const gespeicherteTags = entwurf && entwurf.segment && Array.isArray(entwurf.segment.tags) ? entwurf.segment.tags : [];
+        const gespeicherteTagsKlein = new Set(gespeicherteTags.map(t => String(t).toLowerCase()));
+        if ((tagsData.tags && tagsData.tags.length > 0) || gespeicherterModus === 'ohne_tags' || gespeicherteTags.length > 0) {
             const tagsModusGroup = document.createElement('div');
             tagsModusGroup.className = 'form-group';
             tagsModusGroup.id = 'segment-modus-gruppe';
@@ -1939,12 +1970,27 @@ async function renderNewsletterEditor(m, entwurfId) {
                 checkbox.type = 'checkbox';
                 checkbox.className = 'segment-tag';
                 checkbox.value = tagObj.tag;
-                if (entwurf && entwurf.segment.tags && entwurf.segment.tags.includes(tagObj.tag)) {
+                if (gespeicherteTagsKlein.has(String(tagObj.tag).toLowerCase())) {
                     checkbox.checked = true;
                 }
                 checkbox.addEventListener('change', segmentGeaendert);
                 label.appendChild(checkbox);
                 label.appendChild(document.createTextNode(' ' + tagObj.tag + ' (' + tagObj.anzahl + ')'));
+                tagsGroup.appendChild(label);
+            });
+            const angeboteneTagsKlein = new Set((tagsData.tags || []).map(t => String(t.tag).toLowerCase()));
+            gespeicherteTags.filter(t => !angeboteneTagsKlein.has(String(t).toLowerCase())).forEach(tag => {
+                const label = document.createElement('label');
+                label.style.display = 'block';
+                label.style.marginTop = '0.25rem';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'segment-tag';
+                checkbox.value = tag;
+                checkbox.checked = true;
+                checkbox.addEventListener('change', segmentGeaendert);
+                label.appendChild(checkbox);
+                label.appendChild(document.createTextNode(' ' + tag + ' (derzeit kein Abonnent mit diesem Tag)'));
                 tagsGroup.appendChild(label);
             });
             form.appendChild(tagsGroup);
@@ -2167,6 +2213,12 @@ async function renderNewsletterEditor(m, entwurfId) {
                 return;
             }
 
+            // Eine gespeicherte Einschraenkung darf nicht unbemerkt entfallen: ohne Rollen, Interessen und Tags geht der Newsletter an ALLE bestaetigten Abonnentinnen.
+            const hatteEinschraenkung = !!(entwurf && entwurf.segment && (entwurf.segment.rollen || entwurf.segment.interessen || entwurf.segment.tags || entwurf.segment.tags_modus));
+            if (eid && ziel === 'abonnenten' && hatteEinschraenkung && Object.keys(segment).length === 0) {
+                if (!confirm(`Die Einschränkung der Zielgruppe (${zielKurzform(entwurf)}) entfällt. Der Newsletter geht dann an ALLE bestätigten Abonnentinnen und Abonnenten. Wirklich so speichern?`)) return;
+            }
+
             try {
                 if (eid) {
                     await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}`, {
@@ -2217,7 +2269,7 @@ async function renderNewsletterEditor(m, entwurfId) {
                 const vorschauResult = await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/empfaengervorschau`);
                 const anzahl = vorschauResult.anzahl;
 
-                if (!confirm(`Newsletter jetzt an ${anzahl} Empfänger versenden?`)) {
+                if (!confirm(`Newsletter jetzt an ${anzahl} Empfänger versenden?\nZielgruppe: ${zielKurzform(entwurf)}`)) {
                     return;
                 }
 

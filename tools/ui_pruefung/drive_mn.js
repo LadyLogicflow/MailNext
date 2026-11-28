@@ -178,12 +178,14 @@ async function main() {
         if (op.aktualisieren) { await klick('Empfänger aktualisieren'); }
       }
       if (op.op === 'speichern') {
+        if (op.bestaetigen !== undefined) win.__bestaetigen = op.bestaetigen;
         doc.getElementById('newsletter-form').dispatchEvent(new win.Event('submit', {bubbles: true, cancelable: true}));
         await sleep(1200);
       }
       if (op.op === 'testmail') { await klick('Testmail senden'); await sleep(600); }
       if (op.op === 'freigeben') { win.__bestaetigen = op.bestaetigen !== false; await klick('Freigeben & Versenden'); await sleep(900); }
       if (op.op === 'liste') await klick('Zurück zur Liste');
+      if (op.op === 'warten') await sleep(op.ms || 500);
       if (op.op === 'ki_anweisung') doc.getElementById('ki-anweisung').value = op.wert;
       if (op.op === 'ki_verbessern') {
         out.knoepfe_vor_ki = [...doc.querySelectorAll('#main button')].map(b => b.textContent.trim());

@@ -377,6 +377,108 @@ class TestEditor(MN):
         verz = config.ausgang_verzeichnis() / "hilo"
         return sorted(verz.glob("*.eml")) if verz.exists() else []
 
+    # ----- Prio 0 (catrin #20673, 28.11.2026): eine gespeicherte Einschraenkung darf beim Speichern nicht still verschwinden -----
+
+    def segment(self, entwurf_id=1):
+        with db.verbindung() as c:
+            return json.loads(c.execute("SELECT segment FROM entwurf WHERE id=?", (entwurf_id,)).fetchone()[0])
+
+    def test_gespeicherter_tag_bleibt_auch_wenn_die_schreibweise_in_der_liste_anders_ist(self):
+        """Der Entwurf speichert den Tag Spender; danach wird SPENDER haeufiger vergeben, die Tag-Liste zeigt jetzt diese Schreibweise. Frueher wurde der
+        Haken dadurch nicht mehr gesetzt und beim naechsten Speichern ging ein LEERES Segment an den Server (= alle Abonnentinnen)."""
+        import newsletter
+        m = self.vorbereiten()
+        newsletter.anlegen(m, "Alt-Schreibweise", "Hallo!", "abonnenten", {"tags": ["Spender"]})
+        self.importiere(m, mc([["x1@example.org", "", "", "SPENDER", ""], ["x2@example.org", "", "", "SPENDER", ""], ["x3@example.org", "", "", "SPENDER", ""]]))
+        s = self.ops([{"op": "oeffnen", "betreff": "Alt-Schreibweise"}, {"op": "speichern"}])
+        put = [r for r in s[1]["requests"] if r.startswith("PUT ")]
+        self.assertEqual(len(put), 1, s[1])
+        self.assertIn('"tags":["', put[0])
+        self.assertNotIn('"segment":{}', put[0])
+        self.assertIsNotNone(self.segment().get("tags"))                                        # der Server hat die Einschraenkung behalten
+        self.assertEqual([t.lower() for t in self.segment()["tags"]], ["spender"])
+
+    def test_gespeicherter_tag_ohne_abonnentin_geht_nicht_still_verloren(self):
+        import newsletter
+        m = self.vorbereiten()
+        newsletter.anlegen(m, "Tag weg", "Hallo!", "abonnenten", {"tags": ["Verein A"]})
+        with db.verbindung() as c:
+            c.execute("UPDATE abonnent SET tags=REPLACE(tags, 'Verein A', 'Anderes')")           # niemand hat Verein A mehr
+        s = self.ops([{"op": "oeffnen", "betreff": "Tag weg"}, {"op": "speichern"}])
+        put = [r for r in s[1]["requests"] if r.startswith("PUT ")]
+        self.assertEqual(len(put), 1, s[1])
+        self.assertIn("Verein A", put[0])                                                       # der Tag wird weiter mitgeschickt (der Server meldet ihn als unbekannt), nicht still weggelassen
+        self.assertNotIn('"segment":{}', put[0])
+        self.assertEqual(self.segment()["tags"], ["Verein A"])                                  # gespeichert bleibt die Einschraenkung
+
+    def test_entfallende_einschraenkung_wird_vor_dem_speichern_ausdruecklich_bestaetigt(self):
+        import newsletter
+        m = self.vorbereiten()
+        newsletter.anlegen(m, "Weiten", "Hallo!", "abonnenten", {"tags": ["Spender"]})
+        s = self.ops([{"op": "oeffnen", "betreff": "Weiten"}, {"op": "fuellen", "tags": []}, {"op": "speichern", "bestaetigen": False}])
+        self.assertTrue(any(a.startswith("confirm:") and "Einschränkung" in a and "ALLE" in a and "Tag Spender (oder)" in a for a in s[2]["alerts"]), s[2]["alerts"])
+        self.assertEqual([r for r in s[2]["requests"] if r.startswith("PUT ")], [])             # abgelehnt: nichts gespeichert
+        self.assertEqual(self.segment()["tags"], ["Spender"])
+        s = self.ops([{"op": "oeffnen", "betreff": "Weiten"}, {"op": "fuellen", "tags": []}, {"op": "speichern", "bestaetigen": True}])
+        self.assertEqual(len([r for r in s[2]["requests"] if r.startswith("PUT ")]), 1)         # bewusst bestaetigt: darf weiter werden
+        self.assertIsNone(self.segment().get("tags"))
+
+    def test_gegenprobe_ohne_vorhandene_einschraenkung_keine_rueckfrage(self):
+        import newsletter
+        m = self.vorbereiten()
+        newsletter.anlegen(m, "Offen", "Hallo!", "abonnenten", {})
+        s = self.ops([{"op": "oeffnen", "betreff": "Offen"}, {"op": "speichern"}])
+        self.assertFalse(any(a.startswith("confirm:") for a in s[1]["alerts"]), s[1]["alerts"])
+        self.assertEqual(len([r for r in s[1]["requests"] if r.startswith("PUT ")]), 1)
+
+    def test_freigabe_rueckfrage_nennt_die_zielgruppe(self):
+        import newsletter
+        m = self.vorbereiten(echtversand=True)
+        newsletter.testliste_setzen(m, ["catrin@bst-next.de"])
+        newsletter.anlegen(m, "Zielgruppe", "Hallo https://beispiel.test/x", "abonnenten", {"tags": ["Spender"]})
+        s = self.ops([{"op": "oeffnen", "betreff": "Zielgruppe"}, {"op": "testmail"}, {"op": "freigeben", "bestaetigen": False}])
+        self.assertTrue(any(a.startswith("confirm:") and "Zielgruppe: abonnenten: Tag Spender (oder)" in a and "2 Empfänger" in a for a in s[2]["alerts"]), s[2]["alerts"])
+
+    def test_entwurfsliste_zeigt_die_einschraenkung_und_die_empfaengerzahl(self):
+        """catrin #20666 (28.11.2026): die Spalte Ziel nannte nur den Rohwert \"abonnenten\" und wirkte wie \"an alle\". Jetzt steht die Einschraenkung
+        aus dem Segment da, bei noch nicht freigegebenen Entwuerfen mit der tatsaechlichen Empfaengerzahl (a, b: Spender; b, c: Verein A; d ohne Tag)."""
+        import newsletter
+        m = self.vorbereiten()
+        faelle = [
+            ("e-test", "testliste", {}),
+            ("e-alle", "abonnenten", {}),
+            ("e-oder", "abonnenten", {"tags": ["Spender"], "tags_modus": "oder"}),
+            ("e-und", "abonnenten", {"tags": ["Spender", "Verein A"], "tags_modus": "und"}),
+            ("e-ausser", "abonnenten", {"tags": ["Spender"], "tags_modus": "ausser"}),
+            ("e-ohne", "abonnenten", {"tags_modus": "ohne_tags"}),
+            ("e-rolle", "abonnenten", {"rollen": ["verein"], "interessen": ["sortnext"]}),
+        ]
+        for betreff, ziel, segment in faelle:
+            newsletter.anlegen(m, betreff, "Hallo!", ziel, segment)
+        s = self.ops([{"op": "warten", "ms": 800}])
+        zeilen = {z[0]: z for z in s[0]["zustand"]["listen_zeilen"]}
+        ziele = {k: v[3] for k, v in zeilen.items()}
+        self.assertEqual(ziele, {
+            "e-test": "testliste",
+            "e-alle": "abonnenten (alle) – 4 Empfänger",
+            "e-oder": "abonnenten: Tag Spender (oder) – 2 Empfänger",
+            "e-und": "abonnenten: Tag Spender, Verein A (und) – 1 Empfänger",
+            "e-ausser": "abonnenten: Tag Spender (außer) – 2 Empfänger",
+            "e-ohne": "abonnenten: ohne jeden Tag – 1 Empfänger",
+            "e-rolle": "abonnenten: Rolle verein, Interesse sortnext – 0 Empfänger",       # in dieser Testlage hat niemand diese Rolle: die Zahl kommt vom Server, nicht aus der Oberfläche
+        })
+
+    def test_entwurfsliste_ohne_empfaengerzahl_bei_freigegebenem_entwurf_nur_kurzform(self):
+        import newsletter
+        m = self.vorbereiten()
+        e = newsletter.anlegen(m, "e-frei", "Hallo!", "abonnenten", {"tags": ["Spender"], "tags_modus": "oder"})
+        with db.verbindung() as c:
+            c.execute("UPDATE entwurf SET status='versendet' WHERE id=?", (e["id"],))
+        s = self.ops([{"op": "warten", "ms": 800}])
+        zeile = [z for z in s[0]["zustand"]["listen_zeilen"] if z[0] == "e-frei"][0]
+        self.assertEqual(zeile[3], "abonnenten: Tag Spender (oder)")                 # die Zahl von heute waere nicht die Zahl des Versands
+        self.assertFalse([r for r in s[0]["requests"] if "empfaengervorschau" in r])
+
     def test_anlegen_speichert_betreff_text_ziel_und_segment(self):
         self.vorbereiten()
         s = self.ops([{"op": "neu"}, {"op": "fuellen", "betreff": "Neues von uns", "text": "Hallo!\n\nMehr auf https://beispiel.test/x", "ziel": "abonnenten", "tags": ["Spender"], "modus": "und"}, {"op": "speichern"}])

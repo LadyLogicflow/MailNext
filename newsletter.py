@@ -264,9 +264,10 @@ def lesen(mandant: dict, entwurf_id: int) -> dict | None:
 
 
 def liste(mandant: dict) -> list:
+    """Entwurfsliste. ``segment`` seit 0.8.3 dabei (die Oberflaeche zeigt damit die Einschraenkung in der Spalte Ziel, catrin #20666)."""
     with db.verbindung() as c:
         zeilen = c.execute("SELECT * FROM entwurf WHERE mandant_id=? ORDER BY id DESC", (mandant["id"],)).fetchall()
-    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "erstellt", "geaendert")} for z in zeilen]
+    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "segment", "erstellt", "geaendert")} for z in zeilen]
 
 
 def aendern(mandant: dict, entwurf_id: int, betreff, text, ziel, segment, blocks=None) -> dict:
