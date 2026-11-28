@@ -575,7 +575,8 @@ input[type="radio"] {
     .form-spalten .farben,
     .einw-zeile,
     .zwei-panels,
-    .form-spalten-innen {
+    .form-spalten-innen,
+    .chip-neu {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -931,6 +932,79 @@ form > .form-actions {
     margin: 0.4rem 0;
     font-weight: 500;
     color: var(--ink);
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    list-style: none;
+    margin: 0.25rem 0 0.75rem;
+    padding: 0;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.2rem 0.3rem 0.2rem 0.8rem;
+    background: var(--navy-100);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--navy-900);
+    font-weight: 600;
+}
+
+.chip small {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--ink-soft);
+}
+
+.chip button {
+    border: 0;
+    background: transparent;
+    color: var(--navy-700);
+    font-size: 1.15rem;
+    line-height: 1;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.chip button:hover {
+    background: var(--lime-100);
+    color: var(--navy-900);
+}
+
+.chip button:focus-visible {
+    outline: 2px solid var(--navy-500);
+    outline-offset: 1px;
+}
+
+.chip-leer {
+    color: var(--ink-soft);
+}
+
+.chip-neu {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+    gap: 0.5rem;
+}
+
+.chip-feld .field-error {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--color-error);
+}
+
+.experten-schalter {
+    display: block;
+    margin: 1.25rem 0 0.5rem;
+    color: var(--ink-soft);
+    font-weight: 500;
 }
 
 #freigabe-panel {

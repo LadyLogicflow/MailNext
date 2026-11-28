@@ -456,6 +456,32 @@ async function main() {
       out.schritte.push({op, requests: neu.map(r => `${r.m} ${r.p} ${r.s}`), bodies: neu.filter(r => r.body).map(r => ({m: r.m, p: r.p, s: r.s, body: r.body})), zustand: sicht()});
     }
   }
+  if (arg.szenario === 'chips') {
+    // 0.9.3: Rollen/Interessen als Chips, CORS im Expertenbereich (Tab Einstellungen ist beim Oeffnen des Mandanten aktiv)
+    const sicht = (vor) => ({
+      rollen: [...doc.querySelectorAll('#edit-rollen .chip')].map(c => c.firstChild.textContent + '|' + c.querySelector('small').textContent),
+      interessen: [...doc.querySelectorAll('#edit-interessen .chip')].map(c => c.firstChild.textContent + '|' + c.querySelector('small').textContent),
+      fehler: sichtbarFehler(),
+      roh_json: !!doc.querySelector('#edit-rollen textarea, #edit-interessen textarea'),
+      experten_sichtbar: doc.getElementById('experten-bereich') ? !doc.getElementById('experten-bereich').classList.contains('hidden') : null,
+      cors_wert: doc.getElementById('edit-cors_ursprunge') ? doc.getElementById('edit-cors_ursprunge').value : null,
+      put: (requests.slice(vor).find(r => r.m === 'PUT') || {body: null}).body,
+      toast: toastText(),
+    });
+    out.start = sicht(0);
+    out.schritte = [];
+    for (const op of arg.ops || []) {
+      const vor = requests.length;
+      const f = (id) => doc.getElementById(id);
+      if (op.op === 'tippen') { f(op.id).value = op.wert; f(op.id).dispatchEvent(new win.Event('input', {bubbles: true})); }
+      if (op.op === 'plus') { doc.querySelector('#edit-' + op.liste + ' .chip-neu button').click(); await sleep(200); }
+      if (op.op === 'enter') { f(op.id).dispatchEvent(new win.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); await sleep(200); }
+      if (op.op === 'entfernen') { doc.querySelector('#edit-' + op.liste + ' .chip button').click(); await sleep(200); }
+      if (op.op === 'experten') { f('edit-experten').checked = op.an; f('edit-experten').dispatchEvent(new win.Event('change', {bubbles: true})); await sleep(100); }
+      if (op.op === 'speichern') { f('details-form').dispatchEvent(new win.Event('submit', {bubbles: true, cancelable: true})); await sleep(1200); }
+      out.schritte.push({op, zustand: sicht(vor)});
+    }
+  }
   if (arg.szenario === 'versandrate') {
     await klick('Versand');
     await sleep(900);

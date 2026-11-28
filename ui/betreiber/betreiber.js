@@ -23,6 +23,121 @@ function showToast(message, type = 'info') {
 // vorgetäuscht wird. Der Versand selbst filtert serverseitig (newsletter.py) und ist davon unberührt.
 const TAGS_MODUS_TEXT = {oder: 'oder', und: 'und', ausser: 'außer'};
 
+// Chip-Liste fuer Rollen und Interessen (0.9.3, catrin #20721): ersetzt die rohen JSON-Textareas. Gespeichert wird weiter [{wert, label}].
+const WERT_MUSTER = /^[a-z0-9][a-z0-9_-]{0,29}$/;
+const CHIPS_MAX = 30;
+
+function wertAusLabel(label) {
+    return label.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+}
+
+// opt: {id, titel, einzahl (z. B. 'Rolle'), start ([{wert,label}]), beispielWert, beispielLabel}. Gibt {element, lesen(), uebernehmen()} zurueck.
+function chipListe(opt) {
+    const eintraege = (opt.start || []).map(e => ({wert: e.wert, label: e.label}));
+    const g = document.createElement('div');
+    g.className = 'form-group chip-feld';
+    g.id = 'edit-' + opt.id;
+
+    const titel = document.createElement('label');
+    titel.textContent = opt.titel;
+    titel.setAttribute('for', `${opt.id}-label`);
+    g.appendChild(titel);
+
+    const liste = document.createElement('ul');
+    liste.className = 'chips';
+    liste.setAttribute('aria-label', opt.titel);
+    g.appendChild(liste);
+
+    const neu = document.createElement('div');
+    neu.className = 'chip-neu';
+    const wertIn = document.createElement('input');
+    wertIn.type = 'text';
+    wertIn.id = `${opt.id}-wert`;
+    wertIn.maxLength = 30;
+    wertIn.placeholder = `Wert, z. B. ${opt.beispielWert}`;
+    wertIn.setAttribute('aria-label', `${opt.einzahl}: Wert (technischer Bezeichner)`);
+    const labelIn = document.createElement('input');
+    labelIn.type = 'text';
+    labelIn.id = `${opt.id}-label`;
+    labelIn.maxLength = 60;
+    labelIn.placeholder = `Anzeige, z. B. ${opt.beispielLabel}`;
+    const plus = document.createElement('button');
+    plus.type = 'button';
+    plus.className = 'btn btn-secondary';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', `${opt.einzahl} hinzufügen`);
+    neu.appendChild(wertIn);
+    neu.appendChild(labelIn);
+    neu.appendChild(plus);
+    g.appendChild(neu);
+
+    const fehler = document.createElement('span');
+    fehler.className = 'field-error hidden';
+    fehler.setAttribute('role', 'alert');
+    g.appendChild(fehler);
+
+    const hilfe = document.createElement('small');
+    hilfe.textContent = `Wert = technischer Bezeichner (klein geschrieben, ohne Leerzeichen); bleibt er leer, wird er aus dem Anzeigetext gebildet. Enter oder „+“ fügt hinzu.`;
+    g.appendChild(hilfe);
+
+    const zeigeFehler = (text) => { fehler.textContent = text || ''; fehler.classList.toggle('hidden', !text); };
+
+    function zeichnen() {
+        liste.textContent = '';
+        if (!eintraege.length) {
+            const leer = document.createElement('li');
+            leer.className = 'chip-leer';
+            leer.textContent = `Noch keine ${opt.titel} angelegt.`;
+            liste.appendChild(leer);
+        }
+        eintraege.forEach((e, i) => {
+            const chip = document.createElement('li');
+            chip.className = 'chip';
+            chip.title = 'Wert: ' + e.wert;
+            const text = document.createElement('span');
+            text.textContent = e.label;
+            const wert = document.createElement('small');
+            wert.textContent = e.wert;
+            const x = document.createElement('button');
+            x.type = 'button';
+            x.textContent = '×';
+            x.setAttribute('aria-label', `${e.label} entfernen`);
+            x.addEventListener('click', () => { eintraege.splice(i, 1); zeigeFehler(''); zeichnen(); });
+            chip.appendChild(text);
+            chip.appendChild(wert);
+            chip.appendChild(x);
+            liste.appendChild(chip);
+        });
+    }
+
+    // true, wenn nichts offen ist oder das Eingetippte uebernommen wurde; sonst false mit Fehlermeldung am Feld
+    function hinzufuegen() {
+        const label = labelIn.value.trim();
+        const eingabeWert = wertIn.value.trim().toLowerCase();
+        if (!label && !eingabeWert) { zeigeFehler(''); return true; }
+        if (!label) { zeigeFehler('Bitte auch den angezeigten Text (Anzeige) eintragen.'); return false; }
+        const wert = eingabeWert || wertAusLabel(label);
+        if (!WERT_MUSTER.test(wert)) { zeigeFehler('Wert: nur Kleinbuchstaben, Ziffern, „-“ und „_“, höchstens 30 Zeichen.'); return false; }
+        if (eintraege.some(e => e.wert === wert)) { zeigeFehler(`Der Wert „${wert}“ ist schon vorhanden.`); return false; }
+        if (eintraege.length >= CHIPS_MAX) { zeigeFehler(`Höchstens ${CHIPS_MAX} Einträge.`); return false; }
+        eintraege.push({wert, label});
+        wertIn.value = '';
+        labelIn.value = '';
+        zeigeFehler('');
+        zeichnen();
+        return true;
+    }
+
+    plus.addEventListener('click', () => { if (hinzufuegen()) labelIn.focus(); });
+    [wertIn, labelIn].forEach(feld => feld.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); if (hinzufuegen()) labelIn.focus(); }
+    }));
+
+    zeichnen();
+    return {element: g, lesen: () => eintraege.map(e => ({wert: e.wert, label: e.label})), uebernehmen: hinzufuegen};
+}
+
 // Geplanter Versand (0.9.2, catrin #20702): Zeiten in Berliner Zeit anzeigen und eingeben; der Server rechnet nach UTC um.
 const GEPLANT_MIN_MINUTEN = 5;
 const GEPLANT_MAX_TAGE = 90;
@@ -648,43 +763,14 @@ function renderMandantDetails(m) {
     firmaGroup.appendChild(firmaText);
     form.appendChild(firmaGroup);
 
-    // Listen (JSON, vereinfacht)
+    // Rollen und Interessen als Chips (0.9.3, catrin #20721); CORS nur im Expertenbereich am Formularende
     const listenTitle = document.createElement('h3');
-    listenTitle.textContent = 'Rollen, Interessen, CORS';
+    listenTitle.textContent = 'Rollen und Interessen';
     form.appendChild(listenTitle);
-
-    const jsonErrors = {};
-    const jsonTextareas = [];
-    [
-        {id: 'rollen', label: 'Rollen (JSON)', help: '[{"wert":"role1","label":"Rolle 1"}]', halb: true},
-        {id: 'interessen', label: 'Interessen (JSON)', help: '[{"wert":"int1","label":"Interesse 1"}]', halb: true},
-        {id: 'cors_ursprunge', label: 'CORS-Ursprünge (JSON)', help: '["https://example.com"]'}
-    ].forEach(feld => {
-        const g = document.createElement('div');
-        g.className = feld.halb ? 'form-group json-feld' : 'form-group feld-voll';
-        const l = document.createElement('label');
-        l.textContent = feld.label;
-        g.appendChild(l);
-        const t = document.createElement('textarea');
-        t.id = `edit-${feld.id}`;
-        t.value = JSON.stringify(m.design[feld.id] || [], null, 2);
-        t.rows = 3;
-        g.appendChild(t);
-        const errorSpan = document.createElement('span');
-        errorSpan.className = 'field-error hidden';
-        errorSpan.id = `error-${feld.id}`;
-        errorSpan.style.color = 'var(--color-error)';
-        errorSpan.style.fontSize = '0.875rem';
-        errorSpan.style.marginTop = '0.25rem';
-        g.appendChild(errorSpan);
-        const small = document.createElement('small');
-        small.textContent = feld.help;
-        g.appendChild(small);
-
-        jsonTextareas.push({textarea: t, errorSpan, feldId: feld.id});
-
-        form.appendChild(g);
-    });
+    const rollenChips = chipListe({id: 'rollen', titel: 'Rollen', einzahl: 'Rolle', start: m.design.rollen, beispielWert: 'mitglied', beispielLabel: 'Mitglied'});
+    const interessenChips = chipListe({id: 'interessen', titel: 'Interessen', einzahl: 'Interesse', start: m.design.interessen, beispielWert: 'sortnext', beispielLabel: 'SortNext'});
+    form.appendChild(rollenChips.element);
+    form.appendChild(interessenChips.element);
 
     // Einwilligungstext
     const einwTitle = document.createElement('h3');
@@ -782,34 +868,56 @@ function renderMandantDetails(m) {
     submitBtn.textContent = 'Speichern';
     actions.appendChild(submitBtn);
 
-    // Live-Validation für JSON-Felder (nach submitBtn-Definition)
-    function updateSubmitButton() {
-        const hasErrors = Object.keys(jsonErrors).length > 0;
-        submitBtn.disabled = hasErrors;
-        submitBtn.title = hasErrors ? 'Bitte JSON-Fehler beheben' : '';
-    }
-
-    jsonTextareas.forEach(({textarea, errorSpan, feldId}) => {
-        textarea.addEventListener('input', () => {
-            try {
-                JSON.parse(textarea.value);
-                errorSpan.className = 'field-error hidden';
-                delete jsonErrors[feldId];
-            } catch (err) {
-                errorSpan.textContent = 'Ungültiges JSON: ' + err.message;
-                errorSpan.className = 'field-error';
-                jsonErrors[feldId] = err.message;
-            }
-            updateSubmitButton();
-        });
-    });
-
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-secondary';
     cancelBtn.textContent = 'Zurück';
     cancelBtn.addEventListener('click', () => showView('liste'));
     actions.appendChild(cancelBtn);
+
+    // Expertenbereich: CORS-Ursprünge (für die meisten Mandanten ohne Bedeutung), standardmäßig verborgen; der gespeicherte Wert bleibt unverändert erhalten
+    const expertenSchalter = document.createElement('label');
+    expertenSchalter.className = 'experten-schalter feld-voll';
+    const expertenBox = document.createElement('input');
+    expertenBox.type = 'checkbox';
+    expertenBox.id = 'edit-experten';
+    expertenSchalter.appendChild(expertenBox);
+    expertenSchalter.appendChild(document.createTextNode(' Expertenfelder anzeigen'));
+    form.appendChild(expertenSchalter);
+    const expertenBereich = document.createElement('div');
+    expertenBereich.id = 'experten-bereich';
+    expertenBereich.className = 'form-group feld-voll hidden';
+    const corsLabel = document.createElement('label');
+    corsLabel.setAttribute('for', 'edit-cors_ursprunge');
+    corsLabel.textContent = 'CORS-Ursprünge (JSON)';
+    const corsText = document.createElement('textarea');
+    corsText.id = 'edit-cors_ursprunge';
+    corsText.rows = 3;
+    corsText.value = JSON.stringify(m.design.cors_ursprunge || [], null, 2);
+    const corsHilfe = document.createElement('small');
+    corsHilfe.textContent = '["https://example.com"] – Websites, die das Anmeldeformular einbetten dürfen. Nur ändern, wenn Sie wissen, wozu.';
+    expertenBereich.appendChild(corsLabel);
+    expertenBereich.appendChild(corsText);
+    const corsFehler = document.createElement('span');
+    corsFehler.className = 'field-error hidden';
+    expertenBereich.appendChild(corsFehler);
+    expertenBereich.appendChild(corsHilfe);
+    // Live-Prüfung des JSON im Expertenfeld: ungültig sperrt „Speichern“
+    corsText.addEventListener('input', () => {
+        try {
+            JSON.parse(corsText.value);
+            corsFehler.className = 'field-error hidden';
+            submitBtn.disabled = false;
+            submitBtn.title = '';
+        } catch (err) {
+            corsFehler.textContent = 'Ungültiges JSON: ' + err.message;
+            corsFehler.className = 'field-error';
+            submitBtn.disabled = true;
+            submitBtn.title = 'Bitte JSON-Fehler beheben';
+        }
+    });
+    form.appendChild(expertenBereich);
+    expertenBox.addEventListener('change', () => expertenBereich.classList.toggle('hidden', !expertenBox.checked));
 
     form.appendChild(actions);
 
@@ -823,14 +931,22 @@ function renderMandantDetails(m) {
         const aktiv = document.getElementById('edit-aktiv').checked;
 
         // Listen parsen
-        let rollen, interessen, cors_ursprunge;
+        // Was in den Feldern „Wert/Anzeige“ noch eingetippt, aber nicht mit „+“ hinzugefügt wurde, wird übernommen oder gemeldet (nicht stillschweigend verworfen)
+        if (!rollenChips.uebernehmen() || !interessenChips.uebernehmen()) {
+            errorDiv.textContent = 'Bitte die Eingabe bei Rollen/Interessen prüfen (Meldung am Feld).';
+            errorDiv.className = 'error';
+            return;
+        }
+        const rollen = rollenChips.lesen();
+        const interessen = interessenChips.lesen();
+        let cors_ursprunge;
         try {
-            rollen = JSON.parse(document.getElementById('edit-rollen').value);
-            interessen = JSON.parse(document.getElementById('edit-interessen').value);
             cors_ursprunge = JSON.parse(document.getElementById('edit-cors_ursprunge').value);
         } catch (err) {
-            errorDiv.textContent = 'JSON-Fehler in Listen (Rollen/Interessen/CORS): ' + err.message;
+            errorDiv.textContent = 'JSON-Fehler in den CORS-Ursprüngen (Expertenfelder): ' + err.message;
             errorDiv.className = 'error';
+            expertenBox.checked = true;
+            expertenBereich.classList.remove('hidden');
             return;
         }
 

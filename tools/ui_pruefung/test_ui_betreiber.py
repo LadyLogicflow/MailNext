@@ -898,6 +898,79 @@ class TestFarben(MN):
         self.assertEqual((v["titel"], v["kopf"], v["logo"]), ("MailNext", "MailNext", "bstnext-logo-white.svg"))
 
 
+class TestChips(MN):
+    """0.9.3 (catrin #20721): Rollen und Interessen als Chips statt JSON, CORS nur im Expertenbereich."""
+
+    def vorbereiten(self):
+        import mandanten
+        m = self.mandant("hilo", "HILO e. V.")
+        mandanten.aendern(m["id"], design={"rollen": [{"wert": "verein", "label": "Verein"}], "interessen": [{"wert": "sortnext", "label": "SortNext"}],
+                                           "cors_ursprunge": ["https://beispiel.test"]})
+        return m
+
+    def ops(self, ops):
+        o = self.node(szenario="chips", mandant_name="HILO e. V.", ops=ops)
+        self.assertTrue(o["ok"], o)
+        return o
+
+    def design(self):
+        import mandanten
+        return mandanten.lesen(1)["design"]
+
+    def test_anzeige_als_chips_ohne_rohes_json_und_cors_verborgen(self):
+        self.vorbereiten()
+        o = self.ops([])
+        s = o["start"]
+        self.assertEqual((s["rollen"], s["interessen"]), (["Verein|verein"], ["SortNext|sortnext"]))
+        self.assertFalse(s["roh_json"])
+        self.assertFalse(s["experten_sichtbar"])
+
+    def test_hinzufuegen_mit_plus_und_enter_wert_aus_label_und_entfernen(self):
+        self.vorbereiten()
+        o = self.ops([{"op": "tippen", "id": "rollen-label", "wert": "Förder Mitglied"}, {"op": "plus", "liste": "rollen"},
+                      {"op": "tippen", "id": "rollen-wert", "wert": "Spender"}, {"op": "tippen", "id": "rollen-label", "wert": "Spenderin"}, {"op": "enter", "id": "rollen-label"},
+                      {"op": "entfernen", "liste": "rollen"},
+                      {"op": "speichern"}])
+        z = [x["zustand"] for x in o["schritte"]]
+        self.assertEqual(z[1]["rollen"], ["Verein|verein", "Förder Mitglied|foerder-mitglied"])               # Wert aus dem Anzeigetext gebildet
+        self.assertEqual(z[4]["rollen"][-1], "Spenderin|spender")                                             # Enter fuegt hinzu, Wert klein geschrieben
+        self.assertEqual(z[5]["rollen"], ["Förder Mitglied|foerder-mitglied", "Spenderin|spender"])            # erstes Chip entfernt
+        self.assertEqual(self.design()["rollen"], [{"wert": "foerder-mitglied", "label": "Förder Mitglied"}, {"wert": "spender", "label": "Spenderin"}])
+        self.assertEqual(self.design()["interessen"], [{"wert": "sortnext", "label": "SortNext"}])              # unberuehrt
+
+    def test_ungueltiger_und_doppelter_wert_zeigen_meldung_am_feld(self):
+        self.vorbereiten()
+        o = self.ops([{"op": "tippen", "id": "rollen-wert", "wert": "Gross Wert!"}, {"op": "tippen", "id": "rollen-label", "wert": "X"}, {"op": "plus", "liste": "rollen"},
+                      {"op": "tippen", "id": "rollen-wert", "wert": "verein"}, {"op": "plus", "liste": "rollen"},
+                      {"op": "tippen", "id": "rollen-wert", "wert": "ok"}, {"op": "tippen", "id": "rollen-label", "wert": ""}, {"op": "plus", "liste": "rollen"}])
+        z = [x["zustand"] for x in o["schritte"]]
+        self.assertTrue(any("Kleinbuchstaben" in f for f in z[2]["fehler"]), z[2]["fehler"])
+        self.assertTrue(any("schon vorhanden" in f for f in z[4]["fehler"]), z[4]["fehler"])
+        self.assertTrue(any("Anzeige" in f for f in z[7]["fehler"]), z[7]["fehler"])
+        self.assertEqual(z[7]["rollen"], ["Verein|verein"])                                                    # nichts Ungueltiges aufgenommen
+
+    def test_nicht_mit_plus_bestaetigte_eingabe_wird_beim_speichern_uebernommen(self):
+        self.vorbereiten()
+        o = self.ops([{"op": "tippen", "id": "interessen-label", "wert": "BookNext"}, {"op": "speichern"}])
+        self.assertEqual([i["wert"] for i in self.design()["interessen"]], ["sortnext", "booknext"])
+        self.assertEqual(o["schritte"][1]["zustand"]["put"]["design"]["interessen"][-1], {"wert": "booknext", "label": "BookNext"})
+
+    def test_offene_fehlerhafte_eingabe_blockiert_das_speichern(self):
+        self.vorbereiten()
+        o = self.ops([{"op": "tippen", "id": "rollen-wert", "wert": "nur wert ohne anzeige"}, {"op": "speichern"}])
+        self.assertIsNone(o["schritte"][1]["zustand"]["put"])
+        self.assertEqual(self.design()["rollen"], [{"wert": "verein", "label": "Verein"}])
+
+    def test_cors_bleibt_beim_speichern_erhalten_und_ist_im_expertenbereich_aenderbar(self):
+        self.vorbereiten()
+        o = self.ops([{"op": "speichern"}])
+        self.assertEqual(o["schritte"][0]["zustand"]["put"]["design"]["cors_ursprunge"], ["https://beispiel.test"])      # unsichtbar, aber nicht verloren
+        self.assertEqual(self.design()["cors_ursprunge"], ["https://beispiel.test"])
+        o = self.ops([{"op": "experten", "an": True}, {"op": "tippen", "id": "edit-cors_ursprunge", "wert": '["https://neu.test"]'}, {"op": "speichern"}])
+        self.assertTrue(o["schritte"][0]["zustand"]["experten_sichtbar"])
+        self.assertEqual(self.design()["cors_ursprunge"], ["https://neu.test"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

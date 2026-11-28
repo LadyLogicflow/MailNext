@@ -196,6 +196,14 @@ class TestOberflaecheStatisch(unittest.TestCase):
         for muster in ("type = 'datetime-local'", "geplant_ab", "'Geplant ab'", "Geplanten Versand stoppen", "Zu bestimmtem Zeitpunkt", "Sofort nach Freigabe", "Europe/Berlin"):
             self.assertIn(muster, q, muster)
 
+    def test_rollen_und_interessen_sind_chips_cors_ist_expertenfeld(self):
+        """v0.9.3 (catrin #20721): keine rohen JSON-Textareas fuer Rollen/Interessen, CORS nur hinter 'Expertenfelder anzeigen'."""
+        q = self.quelle()
+        for muster in ("function chipListe(", "chipListe({id: 'rollen'", "chipListe({id: 'interessen'", "Expertenfelder anzeigen", "experten-bereich"):
+            self.assertIn(muster, q, muster)
+        for veraltet in ("'Rollen (JSON)'", "'Interessen (JSON)'", "Rollen, Interessen, CORS"):
+            self.assertNotIn(veraltet, q, veraltet)
+
 
 if __name__ == "__main__":
     unittest.main()
