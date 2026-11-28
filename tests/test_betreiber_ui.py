@@ -134,7 +134,7 @@ class UiTests(unittest.TestCase):
         self.assertIn("hexDisplay.textContent = m.design[f] || '#000000';", js)
         self.assertIn("hexDisplay.textContent = input.value;", js)                           # live
         self.assertIn("aktivCheckbox.checked = m.aktiv;", js)
-        self.assertIn("aktivGroup.className = 'form-group checkbox-inline';", js)
+        self.assertIn("aktivGroup.className = 'form-group checkbox-inline feld-unten';", js)
         self.assertIn("farbe_primaer: 'Primärfarbe'", js)
         self.assertIn("hint.textContent = '#rrggbb';", js)
 
@@ -171,6 +171,24 @@ class TestOberflaecheStatisch(unittest.TestCase):
         q = self.quelle()
         for muster in ("setAttribute('style'", 'setAttribute("style"', "style=\"", "cssText", "eval(", "new Function("):
             self.assertNotIn(muster, q, muster)
+
+    def test_formulare_nutzen_das_zweispalten_raster(self):
+        """v0.9.1 (catrin #20700): Einstellungen und Import zweispaltig, Versand mit zwei Teilkarten, KI als Kachelzeile."""
+        q = self.quelle()
+        for muster in ("form.className = 'form-spalten'", "'feld-voll", "feld-unten", "zwei-panels", "teilkarte", "form-spalten-innen", "info-raster", "einw-zeile"):
+            self.assertIn(muster, q, muster)
+        self.assertGreaterEqual(q.count("form.className = 'form-spalten'"), 2)  # Einstellungen und Import
+
+    def test_css_raster_ist_mobil_einspaltig(self):
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "betreiber", "betreiber.css")
+        with open(pfad, encoding="utf-8") as f:
+            css = f.read()
+        self.assertIn("repeat(2, minmax(0, 1fr))", css)
+        mobil = css[css.index("@media (max-width: 900px)"):]
+        for klasse in (".form-spalten", ".einw-zeile", ".zwei-panels", ".form-spalten-innen", ".info-raster"):
+            self.assertIn(klasse, mobil, klasse)
+        self.assertIn("grid-column: 1 / -1", css)  # Abschnittsueberschriften und lange Felder ueber die volle Breite
+
 
 
 if __name__ == "__main__":

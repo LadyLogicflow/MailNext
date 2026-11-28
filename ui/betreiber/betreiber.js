@@ -404,6 +404,7 @@ function renderMandantDetails(m) {
 
     const form = document.createElement('form');
     form.id = 'details-form';
+    form.className = 'form-spalten';                     // zwei Spalten ab Desktop-Breite (catrin #20700), eine auf dem Telefon
 
     // Name
     const nameGroup = document.createElement('div');
@@ -421,7 +422,7 @@ function renderMandantDetails(m) {
 
     // Aktiv
     const aktivGroup = document.createElement('div');
-    aktivGroup.className = 'form-group checkbox-inline';
+    aktivGroup.className = 'form-group checkbox-inline feld-unten';
     const aktivLabel = document.createElement('label');
     const aktivCheckbox = document.createElement('input');
     aktivCheckbox.type = 'checkbox';
@@ -434,7 +435,7 @@ function renderMandantDetails(m) {
 
     // Farben (Basis)
     const farbGroup = document.createElement('div');
-    farbGroup.className = 'form-group';
+    farbGroup.className = 'form-group feld-voll farben';
     const farbTitle = document.createElement('h3');
     farbTitle.textContent = 'Farben';
     farbGroup.appendChild(farbTitle);
@@ -485,7 +486,7 @@ function renderMandantDetails(m) {
 
     // Balkenfarbe (Newsletter-Layout)
     const balkenFarbeGroup = document.createElement('div');
-    balkenFarbeGroup.className = 'form-group';
+    balkenFarbeGroup.className = 'form-group feld-voll';
     balkenFarbeGroup.style.marginBottom = '0.75rem';
     const balkenFarbeLabel = document.createElement('label');
     balkenFarbeLabel.textContent = 'Balkenfarbe (Newsletter)';
@@ -592,11 +593,11 @@ function renderMandantDetails(m) {
     form.appendChild(texteTitle);
 
     [
-        {id: 'logo_url', label: 'Logo-URL', type: 'url'},
         {id: 'absender_name', label: 'Absender-Name', type: 'text', max: 100},
         {id: 'absender_adresse', label: 'Absender-E-Mail', type: 'email', max: 254},
         {id: 'impressum_url', label: 'Impressum-URL', type: 'url'},
         {id: 'datenschutz_url', label: 'Datenschutz-URL', type: 'url'},
+        {id: 'logo_url', label: 'Logo-URL', type: 'url'},
         {id: 'basis_url', label: 'Basis-URL', type: 'url'},
         {id: 'betreff_bestaetigung', label: 'Betreff Bestätigung', type: 'text', max: 150}
     ].forEach(feld => {
@@ -636,12 +637,12 @@ function renderMandantDetails(m) {
     const jsonErrors = {};
     const jsonTextareas = [];
     [
-        {id: 'rollen', label: 'Rollen (JSON)', help: '[{"wert":"role1","label":"Rolle 1"}]'},
-        {id: 'interessen', label: 'Interessen (JSON)', help: '[{"wert":"int1","label":"Interesse 1"}]'},
+        {id: 'rollen', label: 'Rollen (JSON)', help: '[{"wert":"role1","label":"Rolle 1"}]', halb: true},
+        {id: 'interessen', label: 'Interessen (JSON)', help: '[{"wert":"int1","label":"Interesse 1"}]', halb: true},
         {id: 'cors_ursprunge', label: 'CORS-Ursprünge (JSON)', help: '["https://example.com"]'}
     ].forEach(feld => {
         const g = document.createElement('div');
-        g.className = 'form-group';
+        g.className = feld.halb ? 'form-group json-feld' : 'form-group feld-voll';
         const l = document.createElement('label');
         l.textContent = feld.label;
         g.appendChild(l);
@@ -693,6 +694,8 @@ function renderMandantDetails(m) {
         form.appendChild(einwListe);
     }
 
+    const einwZeile = document.createElement('div');
+    einwZeile.className = 'feld-voll einw-zeile';
     const einwVersionGroup = document.createElement('div');
     einwVersionGroup.className = 'form-group';
     const einwVersionLabel = document.createElement('label');
@@ -703,7 +706,7 @@ function renderMandantDetails(m) {
     einwVersionInput.id = 'einw-version';
     einwVersionInput.placeholder = 'z.B. v1.0';
     einwVersionGroup.appendChild(einwVersionInput);
-    form.appendChild(einwVersionGroup);
+    einwZeile.appendChild(einwVersionGroup);
 
     const einwTextGroup = document.createElement('div');
     einwTextGroup.className = 'form-group';
@@ -722,7 +725,8 @@ function renderMandantDetails(m) {
     const einwSmall = document.createElement('small');
     einwSmall.textContent = 'Nach Speichern wird SHA-256 angezeigt';
     einwTextGroup.appendChild(einwSmall);
-    form.appendChild(einwTextGroup);
+    einwZeile.appendChild(einwTextGroup);
+    form.appendChild(einwZeile);
 
     const einwBtn = document.createElement('button');
     einwBtn.type = 'button';
@@ -872,6 +876,7 @@ async function renderVersand(m) {
     renderTabs(m, card);
 
     const form = document.createElement('form');
+    form.className = 'teilkarte';
     const errorDiv = document.createElement('div');
     errorDiv.className = 'error hidden';
     errorDiv.id = 'versand-error';
@@ -893,7 +898,7 @@ async function renderVersand(m) {
         radio.value = mode;
         radio.checked = m.versand.versandmodus === mode;
         radio.addEventListener('change', () => {
-            document.getElementById('smtp-fields').style.display = mode === 'smtp' ? 'block' : 'none';
+            document.getElementById('smtp-fields').style.display = mode === 'smtp' ? '' : 'none';
         });
         lbl.appendChild(radio);
         lbl.appendChild(document.createTextNode(' ' + mode.toUpperCase()));
@@ -904,7 +909,8 @@ async function renderVersand(m) {
     // SMTP-Felder
     const smtpDiv = document.createElement('div');
     smtpDiv.id = 'smtp-fields';
-    smtpDiv.style.display = m.versand.versandmodus === 'smtp' ? 'block' : 'none';
+    smtpDiv.className = 'form-spalten-innen';
+    smtpDiv.style.display = m.versand.versandmodus === 'smtp' ? '' : 'none';
     [
         {id: 'smtp_host', label: 'Host', type: 'text', placeholder: 'smtp.example.com'},
         {id: 'smtp_port', label: 'Port', type: 'number', placeholder: '587'},
@@ -983,18 +989,22 @@ async function renderVersand(m) {
         }
     });
 
-    card.appendChild(form);
+    // Versandmodus und Versandrate nebeneinander (eine Spalte auf schmalen Bildschirmen)
+    const raster = document.createElement('div');
+    raster.className = 'zwei-panels';
+    raster.appendChild(form);
+    card.appendChild(raster);
     main.innerHTML = '';
     main.appendChild(card);
 
-    await renderVersandRate(m, card);
+    await renderVersandRate(m, raster);
 }
 
 // Versandrate: Mails pro Stunde (GET/PUT /mandanten/<id>/versand-rate, Standard und Bereich kommen aus der GET-Antwort)
 async function renderVersandRate(m, card) {
     const rateForm = document.createElement('form');
     rateForm.id = 'versandrate-form';
-    rateForm.style.marginTop = '2rem';
+    rateForm.className = 'teilkarte';
 
     const titel = document.createElement('h3');
     titel.textContent = 'Versandrate';
@@ -1203,13 +1213,11 @@ async function renderMandantKI(m) {
 
         // Status
         const statusDiv = document.createElement('dl');
-        statusDiv.style.marginTop = '1.5rem';
+        statusDiv.className = 'info-raster';
         const statusLabel = document.createElement('dt');
         statusLabel.textContent = 'Status';
-        statusLabel.style.fontWeight = '600';
         statusDiv.appendChild(statusLabel);
         const statusValue = document.createElement('dd');
-        statusValue.style.marginLeft = '1rem';
         statusValue.textContent = ki.schluessel_gesetzt ? '✓ Schlüssel gesetzt' : '✗ Kein Schlüssel (in globalen Einstellungen hinterlegen)';
         statusValue.style.color = ki.schluessel_gesetzt ? 'var(--color-success)' : 'var(--color-warning)';
         statusDiv.appendChild(statusValue);
@@ -1217,11 +1225,8 @@ async function renderMandantKI(m) {
         if (ki.modell) {
             const modellLabel = document.createElement('dt');
             modellLabel.textContent = 'Modell';
-            modellLabel.style.fontWeight = '600';
-            modellLabel.style.marginTop = '0.5rem';
             statusDiv.appendChild(modellLabel);
             const modellValue = document.createElement('dd');
-            modellValue.style.marginLeft = '1rem';
             modellValue.textContent = ki.modell;
             statusDiv.appendChild(modellValue);
         }
@@ -1229,11 +1234,8 @@ async function renderMandantKI(m) {
         if (ki.limit_je_stunde) {
             const limitLabel = document.createElement('dt');
             limitLabel.textContent = 'Limit';
-            limitLabel.style.fontWeight = '600';
-            limitLabel.style.marginTop = '0.5rem';
             statusDiv.appendChild(limitLabel);
             const limitValue = document.createElement('dd');
-            limitValue.style.marginLeft = '1rem';
             limitValue.textContent = `${ki.limit_je_stunde} Anfragen pro Stunde`;
             statusDiv.appendChild(limitValue);
         }
@@ -3130,6 +3132,7 @@ function renderImport(m) {
 
     const form = document.createElement('form');
     form.id = 'import-form';
+    form.className = 'form-spalten';
 
     // Datei
     const fileGroup = document.createElement('div');

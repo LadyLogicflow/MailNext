@@ -523,6 +523,129 @@ input[type="radio"] {
     margin-bottom: 1rem;
 }
 
+/* ----- Formulare in zwei Spalten (ab 900 px), eine Spalte darunter (Auftrag catrin, 0.9.1) -----
+   Zusammengehoerende Felder stehen nebeneinander; Abschnittstitel, lange Textfelder (Firmenangaben), die Farbgruppe, Tag-Listen und die Aktionsleiste ueber die volle Breite. */
+.form-spalten {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.75rem;
+    align-items: start;
+}
+
+.form-spalten > h3,
+.form-spalten > h4,
+.form-spalten > .feld-voll,
+.form-spalten > .form-actions,
+.form-spalten > .error,
+.form-spalten > .form-group:has(textarea):not(.json-feld),
+.form-spalten > p,
+.form-spalten > div:not(.form-group) {
+    grid-column: 1 / -1;
+}
+
+.form-spalten > .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+
+.form-spalten > .feld-unten {
+    align-self: end;
+    padding-bottom: 0.6rem;
+}
+
+.form-spalten .farben {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.75rem;
+}
+
+.form-spalten .farben > h3,
+.form-spalten .farben > .feld-voll {
+    grid-column: 1 / -1;
+}
+
+.einw-zeile {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+    column-gap: 1.75rem;
+}
+
+@media (max-width: 900px) {
+    .form-spalten,
+    .form-spalten .farben,
+    .einw-zeile,
+    .zwei-panels,
+    .form-spalten-innen {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .info-raster {
+        grid-auto-flow: row;
+        grid-template-rows: none;
+    }
+
+    .form-spalten > .feld-unten {
+        padding-bottom: 0;
+    }
+}
+
+/* Versand: zwei Teilkarten nebeneinander, SMTP-Felder zweispaltig; KI: Status, Modell, Limit als Kachelzeile */
+.zwei-panels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    align-items: start;
+}
+
+.teilkarte {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem;
+}
+
+.teilkarte .form-actions {
+    background: transparent;
+}
+
+.teilkarte h3:first-child {
+    margin-top: 0;
+}
+
+.form-spalten-innen {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.25rem;
+}
+
+.info-raster {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: auto auto;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.2rem 1.75rem;
+    margin: 1.25rem 0;
+    padding: 1rem 1.25rem;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--lime-600);
+    border-radius: 4px;
+}
+
+.info-raster dt {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+}
+
+.info-raster dd {
+    margin: 0;
+    font-weight: 600;
+    color: var(--navy-900);
+}
+
 /* ----- Tabellen: mono Kopf auf Navy 100, Lime-Streifen beim Überfahren ----- */
 table {
     width: 100%;

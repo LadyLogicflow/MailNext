@@ -70,7 +70,13 @@ def main(ziel, praefix=""):
     basis = "http://127.0.0.1:%d/betreiber/" % PORT
 
     def foto(seite, name):
-        seite.screenshot(path=os.path.join(ziel, praefix + name + ".png"), full_page=True)
+        # Fensterhoehe auf die Seitenhoehe stellen, damit feste Leisten (sticky) am echten Seitenende stehen und nicht mitten im Bild
+        breite = seite.viewport_size["width"]
+        hoehe = seite.viewport_size["height"]
+        seite.set_viewport_size({"width": breite, "height": min(max(hoehe, seite.evaluate("document.documentElement.scrollHeight")), 6000)})
+        seite.wait_for_timeout(150)
+        seite.screenshot(path=os.path.join(ziel, praefix + name + ".png"))
+        seite.set_viewport_size({"width": breite, "height": hoehe})
         print("Foto:", praefix + name + ".png", flush=True)
 
     with sync_playwright() as p:
