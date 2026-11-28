@@ -14,6 +14,7 @@ import io
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import abonnenten
 import db
@@ -46,6 +47,33 @@ def _iso(dt):
 
 def _jetzt():
     return datetime.now(timezone.utc)
+
+
+#: Geplanter Versand (0.9.2, catrin #20702): frühestens in 5 Minuten, höchstens in 90 Tagen; Eingaben ohne Zeitzone gelten als Berliner Zeit.
+GEPLANT_MIN_MINUTEN = 5
+GEPLANT_MAX_TAGE = 90
+ZEITZONE = ZoneInfo("Europe/Berlin")
+
+
+def geplant_pruefen(wert) -> str | None:
+    """None/'' = sofort. Sonst ISO-Zeitpunkt (z. B. 2026-12-01T09:30 oder mit Z/+01:00); Rückgabe als UTC-Text, sonst Fehler 400."""
+    if wert is None or wert == "":
+        return None
+    if not isinstance(wert, str):
+        raise Fehler("geplant_ab_ungueltig", "geplant_ab muss ein Zeitpunkt wie 2026-12-01T09:30 sein", 400)
+    try:
+        dt = datetime.fromisoformat(wert.strip())
+    except ValueError:
+        raise Fehler("geplant_ab_ungueltig", "geplant_ab muss ein Zeitpunkt wie 2026-12-01T09:30 sein", 400)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZEITZONE)
+    dt = dt.astimezone(timezone.utc)
+    jetzt = _jetzt()
+    if dt < jetzt + timedelta(minutes=GEPLANT_MIN_MINUTEN):
+        raise Fehler("geplant_ab_zu_frueh", "Der Versandzeitpunkt muss mindestens %d Minuten in der Zukunft liegen" % GEPLANT_MIN_MINUTEN, 400)
+    if dt > jetzt + timedelta(days=GEPLANT_MAX_TAGE):
+        raise Fehler("geplant_ab_zu_spaet", "Der Versandzeitpunkt darf höchstens %d Tage in der Zukunft liegen" % GEPLANT_MAX_TAGE, 400)
+    return _iso(dt)
 
 
 # ----- Darstellung -----
@@ -231,7 +259,7 @@ def _zeile(mandant_id, entwurf_id):
 def _entwurf_dict(z, mandant=None) -> dict:
     return {"ansicht_url": (ansicht_adresse(mandant, _ansicht_kennung(z)) if mandant is not None and z["format"] == "layout" else None), "id": z["id"], "betreff": z["betreff"], "format": z["format"], "blocks": _blocks_von(z), "text": z["text"], "ziel": z["ziel"],
             "segment": json.loads(z["segment"]), "status": z["status"],
-            "content_hash": z["content_hash"], "erstellt": z["erstellt"], "geaendert": z["geaendert"], "archiviert_am": z["archiviert_am"],
+            "content_hash": z["content_hash"], "erstellt": z["erstellt"], "geaendert": z["geaendert"], "archiviert_am": z["archiviert_am"], "geplant_ab": z["geplant_ab"],
             "testmail": {"gesendet_am": z["testmail_am"], "passender_stand": bool(z["testmail_hash"] and z["testmail_hash"] == z["content_hash"])}}
 
 
@@ -268,7 +296,7 @@ def liste(mandant: dict, archiv: bool = False) -> list:
     Seit 0.8.4 ohne archivierte Eintraege; ``archiv=True`` liefert NUR die archivierten (catrin #20682)."""
     with db.verbindung() as c:
         zeilen = c.execute("SELECT * FROM entwurf WHERE mandant_id=? AND archiviert_am IS %s NULL ORDER BY id DESC" % ("NOT" if archiv else ""), (mandant["id"],)).fetchall()
-    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "segment", "erstellt", "geaendert", "archiviert_am")} for z in zeilen]
+    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "segment", "erstellt", "geaendert", "archiviert_am", "geplant_ab")} for z in zeilen]
 
 
 #: Status, in denen ein Entwurf gerade versendet wird: dann nicht archivieren (er soll in der Liste sichtbar bleiben, bis der Versand durch ist oder gestoppt wurde).
@@ -501,7 +529,8 @@ def pflichtangaben_fehlend(mandant: dict) -> list:
     return [f for f in PFLICHTANGABEN if not str(design.get(f) or "").strip()]
 
 
-def freigeben(mandant: dict, entwurf_id: int, content_hash, bestaetigt, betreiber_email: str) -> dict:
+def freigeben(mandant: dict, entwurf_id: int, content_hash, bestaetigt, betreiber_email: str, geplant_ab=None) -> dict:
+    """Freigabe; mit ``geplant_ab`` (0.9.2) werden die Empfänger jetzt festgeschrieben, der Versand beginnt aber erst zu diesem Zeitpunkt (Antwort enthält geplant_ab als UTC)."""
     z = _zeile(mandant["id"], entwurf_id)
     if z is None:
         raise Fehler("nicht_gefunden", "Entwurf nicht gefunden", 404)
@@ -522,16 +551,20 @@ def freigeben(mandant: dict, entwurf_id: int, content_hash, bestaetigt, betreibe
     empfaenger = _empfaenger_ermitteln(mandant, z)
     if not empfaenger:
         raise Fehler("keine_empfaenger", "Es gibt keine Empfänger für diesen Entwurf", 422)
+    geplant = geplant_pruefen(geplant_ab)
     zeit = _iso(_jetzt())
     with db.verbindung() as c:
         # atomar: nur ein Entwurf im Status 'entwurf' wird freigegeben (kein doppeltes Anlegen der Zeilen bei zwei gleichzeitigen Freigaben)
-        cur = c.execute("UPDATE entwurf SET status='freigegeben', freigegeben_am=?, freigegeben_von=? WHERE id=? AND mandant_id=? AND status='entwurf'",
-                        (zeit, betreiber_email, z["id"], mandant["id"]))
+        cur = c.execute("UPDATE entwurf SET status='freigegeben', freigegeben_am=?, freigegeben_von=?, geplant_ab=? WHERE id=? AND mandant_id=? AND status='entwurf'",
+                        (zeit, betreiber_email, geplant, z["id"], mandant["id"]))
         if cur.rowcount != 1:
             raise Fehler("bereits_freigegeben", "Der Entwurf ist schon freigegeben")
         c.executemany("INSERT INTO empfaenger(entwurf_id, mandant_id, abonnent_id, email, schluessel, status, zeit) VALUES (?,?,?,?,?,'queued',?)",
                       [(z["id"], mandant["id"], aid, email if aid is None else None, key, zeit) for key, aid, email in empfaenger])
-    return {"status": "freigegeben", "empfaenger": len(empfaenger)}
+    antwort = {"status": "freigegeben", "empfaenger": len(empfaenger)}
+    if geplant:
+        antwort["geplant_ab"] = geplant                                                   # nur bei geplantem Versand, die Antwort fuer "sofort" bleibt wie vor 0.9.2
+    return antwort
 
 
 def stoppen(mandant: dict, entwurf_id: int) -> dict:
@@ -604,6 +637,7 @@ def lauf() -> dict:
         with db.verbindung() as c:
             offene = c.execute("SELECT 1 FROM empfaenger e JOIN entwurf w ON w.id=e.entwurf_id WHERE e.mandant_id=? AND e.status='queued' "
                                "AND w.status IN ('freigegeben','sendet') LIMIT 1", (m["id"],)).fetchone()
+        jetzt_iso = _iso(_jetzt())
         if not offene:
             _abschliessen(m["id"])
             continue
@@ -617,8 +651,8 @@ def lauf() -> dict:
                     break
                 z = c.execute("SELECT e.*, w.ziel AS ziel, w.betreff AS betreff, w.text AS text, w.format AS format, w.blocks AS blocks, w.ansicht_token AS ansicht_token FROM empfaenger e JOIN entwurf w ON w.id=e.entwurf_id "
                               "WHERE e.mandant_id=? AND e.status='queued' AND w.status IN ('freigegeben','sendet') AND (e.fehler IS NULL OR e.zeit<?) "
-                              "ORDER BY e.id LIMIT 1",
-                              (m["id"], _iso(_jetzt() - timedelta(minutes=WIEDERHOLUNG_ABSTAND_MINUTEN)))).fetchone()
+                              "AND (w.geplant_ab IS NULL OR w.geplant_ab<=?) ORDER BY e.id LIMIT 1",
+                              (m["id"], _iso(_jetzt() - timedelta(minutes=WIEDERHOLUNG_ABSTAND_MINUTEN)), jetzt_iso)).fetchone()
                 if z is None:
                     break
                 # Echtversand-Sperre gilt auch hier, nicht nur bei der Freigabe

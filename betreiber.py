@@ -491,8 +491,8 @@ def empfaengervorschau(m, entwurf_id):
 @_nl
 def freigeben(m, entwurf_id):
     d = _json() or {}
-    ergebnis = newsletter.freigeben(m, entwurf_id, d.get("content_hash"), d.get("bestaetigt"), g.betreiber["email"])
-    _audit("entwurf_freigegeben", "mandant=%s entwurf=%d empfaenger=%d" % (m["slug"], entwurf_id, ergebnis["empfaenger"]))
+    ergebnis = newsletter.freigeben(m, entwurf_id, d.get("content_hash"), d.get("bestaetigt"), g.betreiber["email"], d.get("geplant_ab"))
+    _audit("entwurf_freigegeben", "mandant=%s entwurf=%d empfaenger=%d geplant_ab=%s" % (m["slug"], entwurf_id, ergebnis["empfaenger"], ergebnis.get("geplant_ab") or "sofort"))
     return jsonify(ergebnis)
 
 

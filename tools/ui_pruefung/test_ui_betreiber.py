@@ -619,6 +619,56 @@ class TestEditor(MN):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM empfaenger WHERE entwurf_id=1").fetchone()[0], 2)
         self.assertTrue(any("freigegeben" in row[1] or "freigegeben" in " ".join(row) for row in s[3]["zustand"]["listen_zeilen"]), s[3]["zustand"])
 
+    @staticmethod
+    def berlin_in(**kw):
+        from datetime import datetime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        return (datetime.now(timezone.utc) + timedelta(**kw)).astimezone(ZoneInfo("Europe/Berlin")).strftime("%Y-%m-%dT%H:%M")
+
+    def geplanter_entwurf(self, betreff="Geplant"):
+        import newsletter
+        m = self.vorbereiten(echtversand=True)
+        newsletter.testliste_setzen(m, ["catrin@bst-next.de"])
+        newsletter.anlegen(m, betreff, "Hallo https://beispiel.test/x", "abonnenten", {"tags": ["Spender"]})
+        return m
+
+    def test_freigabe_sofort_schickt_kein_geplant_ab(self):
+        self.geplanter_entwurf()
+        s = self.ops([{"op": "oeffnen", "betreff": "Geplant"}, {"op": "testmail"}, {"op": "freigeben"}])
+        frei = [r for r in s[2]["requests"] if "/freigeben" in r][0]
+        self.assertNotIn("geplant_ab", frei)
+        self.assertEqual(self.entwuerfe()[0]["status"], "freigegeben")
+        self.assertIsNone(self.entwuerfe()[0]["geplant_ab"])
+
+    def test_geplante_freigabe_schickt_zeitpunkt_und_liste_zeigt_geplant_ab(self):
+        self.geplanter_entwurf()
+        wert = self.berlin_in(hours=3)
+        s = self.ops([{"op": "oeffnen", "betreff": "Geplant"}, {"op": "testmail"}, {"op": "freigeben", "geplant": wert}])
+        frei = [r for r in s[2]["requests"] if "/freigeben" in r][0]
+        self.assertIn('"geplant_ab":"%s"' % wert, frei)
+        z = self.entwuerfe()[0]
+        self.assertEqual(z["status"], "freigegeben")
+        self.assertTrue(z["geplant_ab"] and z["geplant_ab"].endswith("Z"))
+        self.assertTrue(any(a.startswith("confirm:") and "Uhr" in a for a in s[2]["alerts"]), s[2]["alerts"])
+        zeile = [r for r in s[2]["zustand"]["listen_zeilen"] if r[0] == "Geplant"]
+        self.assertTrue(zeile and zeile[0][4].endswith("Uhr"), s[2]["zustand"]["listen_zeilen"])
+
+    def test_geplante_freigabe_zu_frueh_wird_abgewiesen(self):
+        self.geplanter_entwurf()
+        s = self.ops([{"op": "oeffnen", "betreff": "Geplant"}, {"op": "testmail"}, {"op": "freigeben", "geplant": self.berlin_in(minutes=1)}])
+        self.assertTrue(any("mindestens 5 Minuten" in a for a in s[2]["alerts"]), s[2]["alerts"])
+        self.assertEqual(self.entwuerfe()[0]["status"], "entwurf")
+
+    def test_geplanten_versand_in_der_oberflaeche_stoppen(self):
+        self.geplanter_entwurf()
+        self.ops([{"op": "oeffnen", "betreff": "Geplant"}, {"op": "testmail"}, {"op": "freigeben", "geplant": self.berlin_in(hours=3)}])
+        s = self.ops([{"op": "oeffnen", "betreff": "Geplant"}, {"op": "knopf", "text": "Geplanten Versand stoppen", "bestaetigen": False},
+                      {"op": "knopf", "text": "Geplanten Versand stoppen", "bestaetigen": True}])
+        self.assertIn("Geplanten Versand stoppen", s[0]["zustand"]["knoepfe"])
+        self.assertEqual(self.entwuerfe()[0]["status"], "gestoppt")
+        with db.verbindung() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM empfaenger WHERE status='queued'").fetchone()[0], 0)
+
     def test_nach_aenderung_ohne_neue_testmail_keine_freigabe(self):
         import newsletter
         m = self.vorbereiten(echtversand=True)

@@ -926,6 +926,32 @@ form > .form-actions {
     margin-top: 0.25rem;
 }
 
+.radio-zeile {
+    display: block;
+    margin: 0.4rem 0;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+#freigabe-panel {
+    margin: 1.25rem 0;
+}
+
+#freigabe-panel .form-group {
+    margin-top: 0.75rem;
+}
+
+#freigabe-panel .aktionsleiste {
+    margin-top: 1rem;
+}
+
+#geplant-hinweis {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--navy-700);
+    font-weight: 600;
+}
+
 .hidden {
     display: none;
 }

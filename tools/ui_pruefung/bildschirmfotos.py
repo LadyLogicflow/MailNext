@@ -53,6 +53,10 @@ def entwuerfe_anlegen(m):
     e3 = newsletter.anlegen(m, "Jahresrueckblick 2025", "Ein Rueckblick.", "abonnenten", {})
     with db.verbindung() as c:
         c.execute("UPDATE entwurf SET status='fertig' WHERE id=?", (e3["id"],))
+        # ein bereits freigegebener, fuer spaeter geplanter Entwurf (0.9.2)
+        from datetime import datetime, timedelta, timezone
+        c.execute("UPDATE entwurf SET status='freigegeben', geplant_ab=? WHERE id=?",
+                  ((datetime.now(timezone.utc) + timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ"), e2["id"]))
     return e1, e2, e3
 
 
@@ -103,6 +107,12 @@ def main(ziel, praefix=""):
         s.get_by_text("Neues aus dem November").first.click()
         s.wait_for_timeout(1200)
         foto(s, "06-editor")
+        s.get_by_role("button", name="Freigeben & Versenden").first.click()
+        s.wait_for_timeout(700)
+        s.get_by_label("Zu bestimmtem Zeitpunkt").check()
+        s.get_by_label("Datum und Uhrzeit (Berliner Zeit)").fill("2026-12-01T09:30")
+        s.wait_for_timeout(300)
+        foto(s, "12-freigabe-panel")
         for nr, reiter in (("07", "Versand"), ("08", "Import"), ("09", "Bilder"), ("10", "KI")):
             s.get_by_role("button", name=reiter, exact=True).first.click()
             s.wait_for_timeout(900)

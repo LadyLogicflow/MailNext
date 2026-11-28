@@ -23,6 +23,25 @@ function showToast(message, type = 'info') {
 // vorgetäuscht wird. Der Versand selbst filtert serverseitig (newsletter.py) und ist davon unberührt.
 const TAGS_MODUS_TEXT = {oder: 'oder', und: 'und', ausser: 'außer'};
 
+// Geplanter Versand (0.9.2, catrin #20702): Zeiten in Berliner Zeit anzeigen und eingeben; der Server rechnet nach UTC um.
+const GEPLANT_MIN_MINUTEN = 5;
+const GEPLANT_MAX_TAGE = 90;
+
+function berlinZeitFeld(plusMinuten) {
+    const t = new Date(Date.now() + plusMinuten * 60000);
+    return t.toLocaleString('sv-SE', {timeZone: 'Europe/Berlin'}).replace(' ', 'T').slice(0, 16);
+}
+
+function feldAnzeige(feldwert) {
+    const [tag, uhr] = feldwert.split('T');
+    const [j, mo, t] = tag.split('-');
+    return `${t}.${mo}.${j.slice(2)}, ${uhr.slice(0, 5)} Uhr`;
+}
+
+function berlinAnzeige(isoUtc) {
+    return new Date(isoUtc).toLocaleString('de-DE', {timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short'}) + ' Uhr';
+}
+
 function zielKurzform(e) {
     if (e.ziel !== 'abonnenten') return e.ziel;
     const seg = e.segment || {};
@@ -1332,7 +1351,7 @@ async function renderNewsletter(m, archiv = false) {
             const table = document.createElement('table');
             const thead = document.createElement('thead');
             const headerRow = document.createElement('tr');
-            ['Betreff', 'Format', 'Status', 'Ziel', 'Erstellt', 'Aktionen'].forEach(h => {
+            ['Betreff', 'Format', 'Status', 'Ziel', 'Geplant ab', 'Erstellt', 'Aktionen'].forEach(h => {
                 const th = document.createElement('th');
                 th.textContent = h;
                 headerRow.appendChild(th);
@@ -1366,6 +1385,11 @@ async function renderNewsletter(m, archiv = false) {
                 zielCell.textContent = zielKurzform(e);
                 row.appendChild(zielCell);
                 if (e.ziel === 'abonnenten' && e.status === 'entwurf') zaehleEmpfaenger(m, e, zielCell);
+
+                const geplantCell = document.createElement('td');
+                geplantCell.className = 'datum';
+                geplantCell.textContent = e.geplant_ab ? berlinAnzeige(e.geplant_ab) : (e.status === 'entwurf' ? '–' : 'sofort');
+                row.appendChild(geplantCell);
 
                 const erstelltCell = document.createElement('td');
                 erstelltCell.className = 'datum';
@@ -2115,6 +2139,20 @@ async function renderNewsletterEditor(m, entwurfId) {
             actions.appendChild(freigebenBtn);
         }
 
+        if (entwurfId && entwurf.status === 'freigegeben' && entwurf.geplant_ab) {
+            const geplantHinweis = document.createElement('p');
+            geplantHinweis.id = 'geplant-hinweis';
+            geplantHinweis.className = 'hinweis';
+            geplantHinweis.textContent = 'Versand geplant für ' + berlinAnzeige(entwurf.geplant_ab) + '. Die Empfängerliste steht seit der Freigabe fest.';
+            actions.appendChild(geplantHinweis);
+            const stoppBtn = document.createElement('button');
+            stoppBtn.type = 'button';
+            stoppBtn.className = 'btn btn-gefahr';
+            stoppBtn.textContent = 'Geplanten Versand stoppen';
+            stoppBtn.addEventListener('click', () => geplantStoppen(m, entwurfId));
+            actions.appendChild(stoppBtn);
+        }
+
         if (entwurf && entwurf.ansicht_url && /^(https?:\/\/|\/)/.test(entwurf.ansicht_url)) {
             const ansichtLink = document.createElement('a');
             ansichtLink.id = 'ansicht-link';
@@ -2332,20 +2370,109 @@ async function renderNewsletterEditor(m, entwurfId) {
             }
         }
 
+        // Freigabe in zwei Schritten (0.9.2): erst "Versand starten" wählen (sofort oder Zeitpunkt), dann bestätigen
         async function freigebenEntwurf(mandant, eid, contentHash) {
+            const vorhanden = document.getElementById('freigabe-panel');
+            if (vorhanden) { vorhanden.remove(); return; }
+            let anzahl;
             try {
-                const vorschauResult = await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/empfaengervorschau`);
-                const anzahl = vorschauResult.anzahl;
+                anzahl = (await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/empfaengervorschau`)).anzahl;
+            } catch (err) {
+                alert('Fehler: ' + err.message);
+                return;
+            }
+            const panel = document.createElement('div');
+            panel.id = 'freigabe-panel';
+            panel.className = 'teilkarte';
+            const titel = document.createElement('h3');
+            titel.textContent = 'Versand starten';
+            panel.appendChild(titel);
 
-                if (!confirm(`Newsletter jetzt an ${anzahl} Empfänger versenden?\nZielgruppe: ${zielKurzform(entwurf)}`)) {
-                    return;
+            const wahl = (wert, text, aktiv) => {
+                const label = document.createElement('label');
+                label.className = 'radio-zeile';
+                const r = document.createElement('input');
+                r.type = 'radio';
+                r.name = 'freigabe-zeit';
+                r.value = wert;
+                r.checked = aktiv;
+                label.appendChild(r);
+                label.appendChild(document.createTextNode(' ' + text));
+                panel.appendChild(label);
+                return r;
+            };
+            const sofortR = wahl('sofort', 'Sofort nach Freigabe', true);
+            const geplantR = wahl('geplant', 'Zu bestimmtem Zeitpunkt', false);
+
+            const zeitFeld = document.createElement('div');
+            zeitFeld.className = 'form-group hidden';
+            const zeitLabel = document.createElement('label');
+            zeitLabel.setAttribute('for', 'freigabe-zeitpunkt');
+            zeitLabel.textContent = 'Datum und Uhrzeit (Berliner Zeit)';
+            const zeit = document.createElement('input');
+            zeit.type = 'datetime-local';
+            zeit.id = 'freigabe-zeitpunkt';
+            zeit.step = '60';
+            zeit.min = berlinZeitFeld(GEPLANT_MIN_MINUTEN);
+            zeit.max = berlinZeitFeld(GEPLANT_MAX_TAGE * 24 * 60);
+            const zeitHinweis = document.createElement('small');
+            zeitHinweis.textContent = `Frühestens in ${GEPLANT_MIN_MINUTEN} Minuten, höchstens in ${GEPLANT_MAX_TAGE} Tagen. Die Empfängerliste wird jetzt festgeschrieben.`;
+            zeitFeld.appendChild(zeitLabel);
+            zeitFeld.appendChild(zeit);
+            zeitFeld.appendChild(zeitHinweis);
+            panel.appendChild(zeitFeld);
+
+            const leiste = document.createElement('div');
+            leiste.className = 'aktionsleiste';
+            const ok = document.createElement('button');
+            ok.type = 'button';
+            ok.id = 'freigabe-bestaetigen';
+            ok.className = 'btn btn-akzent';
+            ok.textContent = 'Freigeben & Versenden';
+            const abbrechen = document.createElement('button');
+            abbrechen.type = 'button';
+            abbrechen.className = 'btn btn-secondary';
+            abbrechen.textContent = 'Abbrechen';
+            abbrechen.addEventListener('click', () => panel.remove());
+            leiste.appendChild(ok);
+            leiste.appendChild(abbrechen);
+            panel.appendChild(leiste);
+
+            const umschalten = () => {
+                zeitFeld.classList.toggle('hidden', !geplantR.checked);
+                ok.textContent = geplantR.checked ? 'Freigeben & Versand planen' : 'Freigeben & Versenden';
+            };
+            sofortR.addEventListener('change', umschalten);
+            geplantR.addEventListener('change', umschalten);
+
+            ok.addEventListener('click', async () => {
+                try {
+                    const geplant = geplantR.checked ? zeit.value : '';
+                    if (geplantR.checked && !geplant) { alert('Bitte Datum und Uhrzeit für den Versand angeben.'); return; }
+                    const frage = geplant
+                        ? `Newsletter am ${feldAnzeige(geplant)} an ${anzahl} Empfänger versenden?\nZielgruppe: ${zielKurzform(entwurf)}`
+                        : `Newsletter jetzt an ${anzahl} Empfänger versenden?\nZielgruppe: ${zielKurzform(entwurf)}`;
+                    if (!confirm(frage)) return;
+                    const daten = {content_hash: contentHash, bestaetigt: true};
+                    if (geplant) daten.geplant_ab = geplant;
+                    await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/freigeben`, {method: 'POST', body: JSON.stringify(daten)});
+                    showToast(geplant ? 'Newsletter freigegeben, Versand geplant' : 'Newsletter freigegeben & Versand gestartet', 'success');
+                    renderNewsletter(mandant);
+                } catch (err) {
+                    alert('Fehler: ' + err.message);
                 }
+            });
 
-                await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/freigeben`, {
-                    method: 'POST',
-                    body: JSON.stringify({content_hash: contentHash, bestaetigt: true})
-                });
-                showToast('Newsletter freigegeben & Versand gestartet', 'success');
+            const aktionen = form.querySelector('.form-actions');
+            form.insertBefore(panel, aktionen);
+            panel.scrollIntoView && panel.scrollIntoView({block: 'center'});
+        }
+
+        async function geplantStoppen(mandant, eid) {
+            try {
+                if (!confirm('Geplanten Versand stoppen? Es werden keine Mails gesendet; der Entwurf bleibt als „gestoppt“ erhalten.')) return;
+                await apiCall(`/mandanten/${mandant.id}/entwuerfe/${eid}/stoppen`, {method: 'POST', body: JSON.stringify({})});
+                showToast('Geplanter Versand gestoppt', 'success');
                 renderNewsletter(mandant);
             } catch (err) {
                 alert('Fehler: ' + err.message);

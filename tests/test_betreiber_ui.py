@@ -190,6 +190,12 @@ class TestOberflaecheStatisch(unittest.TestCase):
         self.assertIn("grid-column: 1 / -1", css)  # Abschnittsueberschriften und lange Felder ueber die volle Breite
 
 
+    def test_geplanter_versand_ist_in_der_oberflaeche(self):
+        """v0.9.2 (catrin #20702): Zeitpunkt in der Freigabe, Spalte Geplant ab, Stoppen des geplanten Versands."""
+        q = self.quelle()
+        for muster in ("type = 'datetime-local'", "geplant_ab", "'Geplant ab'", "Geplanten Versand stoppen", "Zu bestimmtem Zeitpunkt", "Sofort nach Freigabe", "Europe/Berlin"):
+            self.assertIn(muster, q, muster)
+
 
 if __name__ == "__main__":
     unittest.main()

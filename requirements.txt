@@ -3,3 +3,4 @@ cryptography>=42,<46
 gunicorn==22.0.0
 requests>=2.31,<3
 Pillow>=10.4,<14
+tzdata

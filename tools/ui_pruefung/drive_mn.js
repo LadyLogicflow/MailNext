@@ -187,7 +187,22 @@ async function main() {
         await sleep(1200);
       }
       if (op.op === 'testmail') { await klick('Testmail senden'); await sleep(600); }
-      if (op.op === 'freigeben') { win.__bestaetigen = op.bestaetigen !== false; await klick('Freigeben & Versenden'); await sleep(900); }
+      if (op.op === 'freigeben') {
+        // seit 0.9.2 zwei Schritte: Panel "Versand starten" oeffnen (optional Zeitpunkt setzen), dann bestaetigen
+        win.__bestaetigen = op.bestaetigen !== false;
+        if (!doc.getElementById('freigabe-panel')) { await klick('Freigeben & Versenden'); await sleep(600); }
+        if (op.nur_panel) { /* Panel offen lassen */ }
+        else {
+          if (op.geplant) {
+            const r = doc.querySelector('input[name="freigabe-zeit"][value="geplant"]');
+            r.checked = true; r.dispatchEvent(new win.Event('change', {bubbles: true}));
+            doc.getElementById('freigabe-zeitpunkt').value = op.geplant;
+          }
+          const ok = doc.getElementById('freigabe-bestaetigen');
+          if (ok) ok.click();
+          await sleep(900);
+        }
+      }
       if (op.op === 'liste') await klick('Zurück zur Liste');
       if (op.op === 'warten') await sleep(op.ms || 500);
       if (op.op === 'zeilenknopf') {
