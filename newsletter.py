@@ -231,7 +231,7 @@ def _zeile(mandant_id, entwurf_id):
 def _entwurf_dict(z, mandant=None) -> dict:
     return {"ansicht_url": (ansicht_adresse(mandant, _ansicht_kennung(z)) if mandant is not None and z["format"] == "layout" else None), "id": z["id"], "betreff": z["betreff"], "format": z["format"], "blocks": _blocks_von(z), "text": z["text"], "ziel": z["ziel"],
             "segment": json.loads(z["segment"]), "status": z["status"],
-            "content_hash": z["content_hash"], "erstellt": z["erstellt"], "geaendert": z["geaendert"],
+            "content_hash": z["content_hash"], "erstellt": z["erstellt"], "geaendert": z["geaendert"], "archiviert_am": z["archiviert_am"],
             "testmail": {"gesendet_am": z["testmail_am"], "passender_stand": bool(z["testmail_hash"] and z["testmail_hash"] == z["content_hash"])}}
 
 
@@ -263,11 +263,60 @@ def lesen(mandant: dict, entwurf_id: int) -> dict | None:
     return _entwurf_dict(z, mandant) if z else None
 
 
-def liste(mandant: dict) -> list:
-    """Entwurfsliste. ``segment`` seit 0.8.3 dabei (die Oberflaeche zeigt damit die Einschraenkung in der Spalte Ziel, catrin #20666)."""
+def liste(mandant: dict, archiv: bool = False) -> list:
+    """Entwurfsliste. ``segment`` seit 0.8.3 dabei (die Oberflaeche zeigt damit die Einschraenkung in der Spalte Ziel, catrin #20666).
+    Seit 0.8.4 ohne archivierte Eintraege; ``archiv=True`` liefert NUR die archivierten (catrin #20682)."""
     with db.verbindung() as c:
-        zeilen = c.execute("SELECT * FROM entwurf WHERE mandant_id=? ORDER BY id DESC", (mandant["id"],)).fetchall()
-    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "segment", "erstellt", "geaendert")} for z in zeilen]
+        zeilen = c.execute("SELECT * FROM entwurf WHERE mandant_id=? AND archiviert_am IS %s NULL ORDER BY id DESC" % ("NOT" if archiv else ""), (mandant["id"],)).fetchall()
+    return [{k: _entwurf_dict(z)[k] for k in ("id", "betreff", "format", "status", "ziel", "segment", "erstellt", "geaendert", "archiviert_am")} for z in zeilen]
+
+
+#: Status, in denen ein Entwurf gerade versendet wird: dann nicht archivieren (er soll in der Liste sichtbar bleiben, bis der Versand durch ist oder gestoppt wurde).
+_LAUFEND = ("freigegeben", "sendet")
+
+
+def archivieren(mandant: dict, entwurf_id: int) -> dict:
+    """Entwurf aus der Hauptliste nehmen, ohne ihn zu loeschen (catrin #20682). Inhalt, Versandliste und Protokoll bleiben unveraendert."""
+    z = _zeile(mandant["id"], entwurf_id)
+    if z is None:
+        raise Fehler("nicht_gefunden", "Entwurf nicht gefunden", 404)
+    if z["status"] in _LAUFEND:
+        raise Fehler("versand_laeuft", "Der Versand läuft noch oder ist freigegeben: erst nach dem Ende oder Stoppen archivieren", 409)
+    if z["archiviert_am"]:
+        return {"archiviert_am": z["archiviert_am"]}                              # schon archiviert: nichts zu tun (idempotent)
+    zeit = _iso(_jetzt())
+    with db.verbindung() as c:
+        c.execute("UPDATE entwurf SET archiviert_am=? WHERE id=? AND mandant_id=? AND archiviert_am IS NULL", (zeit, z["id"], mandant["id"]))
+    return {"archiviert_am": zeit}
+
+
+def wiederherstellen(mandant: dict, entwurf_id: int) -> dict:
+    """Archivierten Entwurf zurueck in die Hauptliste holen."""
+    z = _zeile(mandant["id"], entwurf_id)
+    if z is None:
+        raise Fehler("nicht_gefunden", "Entwurf nicht gefunden", 404)
+    with db.verbindung() as c:
+        c.execute("UPDATE entwurf SET archiviert_am=NULL WHERE id=? AND mandant_id=?", (z["id"], mandant["id"]))
+    return {"archiviert_am": None}
+
+
+def kopieren(mandant: dict, entwurf_id: int) -> dict:
+    """Neuen Entwurf aus einem vorhandenen (auch versendeten) machen (catrin #20682): gleicher Betreff, Text bzw. Layout-Bloecke, Ziel und Segment; Status
+    'entwurf', neue Nummer, KEINE Testmail, KEINE Freigabe, nicht archiviert, bei Layout eigene Ansichts-Adresse. Die Empfaengerliste, das Protokoll und der Versandstand
+    des Originals werden nicht uebernommen. Gespeicherte Werte werden 1:1 kopiert (sie waren beim Speichern gueltig); ist spaeter etwas davon nicht mehr gueltig
+    (z. B. ein Tag, den es nicht mehr gibt), meldet das Speichern es."""
+    z = _zeile(mandant["id"], entwurf_id)
+    if z is None:
+        raise Fehler("nicht_gefunden", "Entwurf nicht gefunden", 404)
+    import secrets
+    zeit = _iso(_jetzt())
+    segment = json.loads(z["segment"])
+    blocks = _blocks_von(z)
+    with db.verbindung() as c:
+        cur = c.execute("INSERT INTO entwurf(mandant_id, betreff, text, ziel, segment, content_hash, erstellt, geaendert, format, blocks, ansicht_token) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        (mandant["id"], z["betreff"], z["text"], z["ziel"], json.dumps(segment), _hash(z["betreff"], z["text"], z["ziel"], segment, blocks if z["format"] == "layout" else None),
+                         zeit, zeit, z["format"], z["blocks"] if z["format"] == "layout" else None, secrets.token_urlsafe(18) if z["format"] == "layout" else None))
+    return lesen(mandant, cur.lastrowid)
 
 
 def aendern(mandant: dict, entwurf_id: int, betreff, text, ziel, segment, blocks=None) -> dict:

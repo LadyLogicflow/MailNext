@@ -75,6 +75,7 @@ Rechtlich offen (catrin/Irony): Vertragslage mit Anthropic und 14 Tage Ankündig
 
 ## Newsletter (je Mandant, Betreiber-Schnittstelle `/api/v1/betreiber/mandanten/<id>/…`)
 - `entwuerfe` (GET, POST `{betreff, text, ziel: testliste|abonnenten, segment: {rollen, interessen}}`), `entwuerfe/<eid>` (GET, PUT nur im Status entwurf).
+- Archiv und Kopie (ab 0.8.4, catrin #20682): `entwuerfe?archiv=1` (GET) liefert nur die archivierten Entwürfe, ohne den Parameter stehen sie nicht in der Liste. `entwuerfe/<eid>/archivieren` (POST, nimmt einen Entwurf aus der Liste, löscht nichts; im Status freigegeben/sendet 409 `versand_laeuft`; zweimal ist harmlos), `…/wiederherstellen` (POST), `…/kopieren` (POST, 201 `{id, content_hash}`: neuer Entwurf mit Betreff, Text bzw. Blöcken, Ziel und Segment des Originals; Status entwurf, ohne Testmail, Freigabe, Versandliste; bei Layout eigene Ansichts-Adresse; Original unverändert).
 - `entwuerfe/<eid>/testmail` (POST `{an?}`: ohne `an` an ALLE Adressen der Testliste, `an` (Text oder Liste) nur als Teilmenge der Testliste; leere Testliste = 400 `testliste_leer`; Antwort `{status (gesendet|teilweise), content_hash, gesendet, fehler, ergebnisse:[{adresse, ergebnis (gesendet|datei|fehler), grund?}]}`), `…/empfaengervorschau` (nur Zahl), `…/freigeben` (POST `{content_hash, bestaetigt: true}`),
   `…/stoppen`, `…/status`, `…/protokoll` und `…/protokoll.csv` (Adressen, wird protokolliert; CSV mit Formelschutz).
 - `testliste` (GET, PUT, höchstens 50), `echtversand` (GET, PUT `{freigegeben: bool}`, Standard false).

@@ -387,8 +387,9 @@ def _nl(f):
 @betreiber_auth.betreiber_pflicht
 @_nl
 def entwuerfe(m):
-    _audit("entwuerfe_liste", "mandant=%s" % m["slug"])
-    return jsonify({"entwuerfe": newsletter.liste(m)})
+    archiv = request.args.get("archiv") in ("1", "true", "ja")
+    _audit("entwuerfe_liste", "mandant=%s%s" % (m["slug"], " archiv" if archiv else ""))
+    return jsonify({"entwuerfe": newsletter.liste(m, archiv=archiv)})
 
 
 @bp.post("/mandanten/<int:mandant_id>/entwuerfe")
@@ -437,6 +438,33 @@ def entwurf_aendern(m, entwurf_id):
     if e["format"] == "layout":
         antwort["blocks"] = e["blocks"]                                  # die BEREINIGTE Fassung
     return jsonify(antwort)
+
+
+@bp.post("/mandanten/<int:mandant_id>/entwuerfe/<int:entwurf_id>/archivieren")
+@betreiber_auth.betreiber_pflicht
+@_nl
+def entwurf_archivieren(m, entwurf_id):
+    erg = newsletter.archivieren(m, entwurf_id)
+    _audit("entwurf_archiviert", "mandant=%s entwurf=%d" % (m["slug"], entwurf_id))
+    return jsonify(erg)
+
+
+@bp.post("/mandanten/<int:mandant_id>/entwuerfe/<int:entwurf_id>/wiederherstellen")
+@betreiber_auth.betreiber_pflicht
+@_nl
+def entwurf_wiederherstellen(m, entwurf_id):
+    erg = newsletter.wiederherstellen(m, entwurf_id)
+    _audit("entwurf_wiederhergestellt", "mandant=%s entwurf=%d" % (m["slug"], entwurf_id))
+    return jsonify(erg)
+
+
+@bp.post("/mandanten/<int:mandant_id>/entwuerfe/<int:entwurf_id>/kopieren")
+@betreiber_auth.betreiber_pflicht
+@_nl
+def entwurf_kopieren(m, entwurf_id):
+    e = newsletter.kopieren(m, entwurf_id)
+    _audit("entwurf_kopiert", "mandant=%s quelle=%d neu=%d" % (m["slug"], entwurf_id, e["id"]))
+    return jsonify({"id": e["id"], "content_hash": e["content_hash"]}), 201
 
 
 @bp.post("/mandanten/<int:mandant_id>/entwuerfe/<int:entwurf_id>/testmail")

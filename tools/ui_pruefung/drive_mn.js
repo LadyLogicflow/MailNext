@@ -186,6 +186,14 @@ async function main() {
       if (op.op === 'freigeben') { win.__bestaetigen = op.bestaetigen !== false; await klick('Freigeben & Versenden'); await sleep(900); }
       if (op.op === 'liste') await klick('Zurück zur Liste');
       if (op.op === 'warten') await sleep(op.ms || 500);
+      if (op.op === 'zeilenknopf') {
+        const zeile = [...doc.querySelectorAll('#main tbody tr')].find(tr => tr.textContent.includes(op.betreff));
+        if (!zeile) throw new Error('Zeile nicht in der Liste: ' + op.betreff);
+        const knopf = [...zeile.querySelectorAll('button')].find(b => b.textContent.trim() === op.knopf);
+        if (!knopf) throw new Error('Knopf nicht in der Zeile: ' + op.knopf);
+        knopf.click(); await sleep(op.ms || 1000);
+      }
+      if (op.op === 'knopf') await klick(op.text);
       if (op.op === 'ki_anweisung') doc.getElementById('ki-anweisung').value = op.wert;
       if (op.op === 'ki_verbessern') {
         out.knoepfe_vor_ki = [...doc.querySelectorAll('#main button')].map(b => b.textContent.trim());

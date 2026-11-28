@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS entwurf (
     gestoppt_am TEXT,
     format TEXT NOT NULL DEFAULT 'text',
     blocks TEXT,
-    ansicht_token TEXT
+    ansicht_token TEXT,
+    archiviert_am TEXT
 );
 -- Eine Zeile je Empfängerin und Entwurf; schluessel ist 'a<abonnent_id>' oder 't<HMAC der Testadresse>': höchstens einmal je Person und Entwurf.
 CREATE TABLE IF NOT EXISTS empfaenger (
@@ -153,6 +154,8 @@ def init(pfad: str) -> None:
             c.execute("ALTER TABLE entwurf ADD COLUMN blocks TEXT")
         if "ansicht_token" not in vorhanden_e:
             c.execute("ALTER TABLE entwurf ADD COLUMN ansicht_token TEXT")
+        if "archiviert_am" not in vorhanden_e:                                                       # 0.8.4: Entwuerfe archivieren (aus der Liste nehmen, nicht loeschen)
+            c.execute("ALTER TABLE entwurf ADD COLUMN archiviert_am TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS entwurf_ansicht ON entwurf(ansicht_token)")
         vorhanden = {z["name"] for z in c.execute("PRAGMA table_info(abonnent)")}                # Datenbanken aus Fassungen vor dem Import
         for spalte in ("herkunft", "quelle", "import_am", "tags"):

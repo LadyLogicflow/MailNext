@@ -439,6 +439,52 @@ class TestEditor(MN):
         s = self.ops([{"op": "oeffnen", "betreff": "Zielgruppe"}, {"op": "testmail"}, {"op": "freigeben", "bestaetigen": False}])
         self.assertTrue(any(a.startswith("confirm:") and "Zielgruppe: abonnenten: Tag Spender (oder)" in a and "2 Empfänger" in a for a in s[2]["alerts"]), s[2]["alerts"])
 
+    # ----- 0.8.4 (catrin #20682): Archivieren, Wiederherstellen, Kopieren in der Entwurfsliste -----
+
+    def test_archivieren_nimmt_aus_der_liste_und_zeigt_im_archiv(self):
+        import newsletter
+        m = self.vorbereiten()
+        e = newsletter.anlegen(m, "Fertig", "Hallo!", "abonnenten", {"tags": ["Spender"]})
+        newsletter.anlegen(m, "Bleibt", "Hallo!", "testliste", {})
+        with db.verbindung() as c:
+            c.execute("UPDATE entwurf SET status='fertig' WHERE id=?", (e["id"],))
+        s = self.ops([{"op": "zeilenknopf", "betreff": "Fertig", "knopf": "Archivieren"}, {"op": "knopf", "text": "Archiv anzeigen"}])
+        post = [r for r in s[0]["requests"] if r.startswith("POST ") and r.split(" ")[1].endswith("/entwuerfe/%d/archivieren" % e["id"])]
+        self.assertEqual(len(post), 1, s[0]["requests"])
+        betreffe = lambda i: [z[0] for z in s[i]["zustand"]["listen_zeilen"]]
+        self.assertEqual(betreffe(0), ["Bleibt"])                                              # aus der Hauptliste verschwunden
+        self.assertEqual(betreffe(1), ["Fertig"])                                              # im Archiv zu sehen
+        self.assertIn("Zurück zu den Entwürfen", s[1]["zustand"]["knoepfe"])
+        self.assertIn("Wiederherstellen", s[1]["zustand"]["knoepfe"])
+        self.assertTrue(self.entwuerfe()[0]["archiviert_am"])
+        self.assertEqual((self.entwuerfe()[0]["betreff"], self.entwuerfe()[0]["status"]), ("Fertig", "fertig"))       # nichts geloescht oder veraendert
+
+    def test_wiederherstellen_bringt_den_entwurf_zurueck(self):
+        import newsletter
+        m = self.vorbereiten()
+        e = newsletter.anlegen(m, "Archiviert", "Hallo!", "testliste", {})
+        newsletter.archivieren(m, e["id"])
+        s = self.ops([{"op": "knopf", "text": "Archiv anzeigen"}, {"op": "zeilenknopf", "betreff": "Archiviert", "knopf": "Wiederherstellen"}, {"op": "knopf", "text": "Zurück zu den Entwürfen"}])
+        self.assertEqual([z[0] for z in s[2]["zustand"]["listen_zeilen"]], ["Archiviert"])
+        self.assertIsNone(self.entwuerfe()[0]["archiviert_am"])
+
+    def test_kopieren_oeffnet_den_neuen_entwurf_im_editor(self):
+        import newsletter
+        m = self.vorbereiten()
+        e = newsletter.anlegen(m, "Vorlage", "Hallo https://beispiel.test/x", "abonnenten", {"tags": ["Spender"]})
+        with db.verbindung() as c:
+            c.execute("UPDATE entwurf SET status='fertig' WHERE id=?", (e["id"],))
+        s = self.ops([{"op": "zeilenknopf", "betreff": "Vorlage", "knopf": "Kopieren"}])
+        z = s[0]["zustand"]
+        self.assertEqual((z["betreff"], z["text"]), ("Vorlage", "Hallo https://beispiel.test/x"))            # der Editor zeigt den neuen Entwurf mit dem Inhalt des alten
+        self.assertIn("Testmail senden", z["knoepfe"])                                         # ein Entwurf (nicht der fertige): Testmail und Freigabe moeglich
+        alle = self.entwuerfe()
+        self.assertEqual(len(alle), 2)
+        self.assertEqual([(x["status"], x["testmail_hash"], x["freigegeben_am"]) for x in alle], [("fertig", None, None), ("entwurf", None, None)])
+        self.assertEqual(json.loads(alle[1]["segment"]), json.loads(alle[0]["segment"]))
+        self.assertEqual(alle[1]["content_hash"], alle[0]["content_hash"])
+        self.assertEqual(z["vorschau"], "Empfänger: 2")                                          # Zielgruppe mitkopiert (Tag Spender: a, b)
+
     def test_entwurfsliste_zeigt_die_einschraenkung_und_die_empfaengerzahl(self):
         """catrin #20666 (28.11.2026): die Spalte Ziel nannte nur den Rohwert \"abonnenten\" und wirkte wie \"an alle\". Jetzt steht die Einschraenkung
         aus dem Segment da, bei noch nicht freigegebenen Entwuerfen mit der tatsaechlichen Empfaengerzahl (a, b: Spender; b, c: Verein A; d ohne Tag)."""

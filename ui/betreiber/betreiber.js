@@ -1279,7 +1279,7 @@ async function renderMandantKI(m) {
 
 // Abonnenten (Schritt 3)
 // Newsletter
-async function renderNewsletter(m) {
+async function renderNewsletter(m, archiv = false) {
     const main = document.getElementById('main');
     const card = document.createElement('div');
     card.className = 'card';
@@ -1300,19 +1300,19 @@ async function renderNewsletter(m) {
     main.appendChild(card);
 
     try {
-        const data = await apiCall(`/mandanten/${m.id}/entwuerfe`);
+        const data = await apiCall(`/mandanten/${m.id}/entwuerfe${archiv ? '?archiv=1' : ''}`);
         loadingDiv.remove();
 
         // Entwurfs-Liste
         if (data.entwuerfe && data.entwuerfe.length > 0) {
             const subtitle = document.createElement('h3');
-            subtitle.textContent = 'Entwürfe';
+            subtitle.textContent = archiv ? 'Archiv' : 'Entwürfe';
             card.appendChild(subtitle);
 
             const table = document.createElement('table');
             const thead = document.createElement('thead');
             const headerRow = document.createElement('tr');
-            ['Betreff', 'Format', 'Status', 'Ziel', 'Erstellt'].forEach(h => {
+            ['Betreff', 'Format', 'Status', 'Ziel', 'Erstellt', 'Aktionen'].forEach(h => {
                 const th = document.createElement('th');
                 th.textContent = h;
                 headerRow.appendChild(th);
@@ -1347,13 +1347,27 @@ async function renderNewsletter(m) {
                 erstelltCell.textContent = new Date(e.erstellt).toLocaleString('de-DE');
                 row.appendChild(erstelltCell);
 
+                // Aktionen (catrin #20682): Kopieren = neuer Entwurf aus diesem, Archivieren = aus der Liste nehmen (nicht loeschen), im Archiv Wiederherstellen
+                const aktionenCell = document.createElement('td');
+                const aktion = (beschriftung, tun) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'btn btn-secondary';
+                    b.textContent = beschriftung;
+                    b.addEventListener('click', (ev) => { ev.stopPropagation(); tun(); });
+                    aktionenCell.appendChild(b);
+                };
+                aktion('Kopieren', () => entwurfKopieren(m, e));
+                aktion(archiv ? 'Wiederherstellen' : 'Archivieren', () => entwurfArchivieren(m, e, archiv));
+                row.appendChild(aktionenCell);
+
                 tbody.appendChild(row);
             });
             table.appendChild(tbody);
             card.appendChild(table);
         } else {
             const noEntwuerfe = document.createElement('p');
-            noEntwuerfe.textContent = 'Noch keine Entwürfe vorhanden.';
+            noEntwuerfe.textContent = archiv ? 'Das Archiv ist leer.' : 'Noch keine Entwürfe vorhanden.';
             noEntwuerfe.style.color = '#6b7280';
             card.appendChild(noEntwuerfe);
         }
@@ -1367,12 +1381,44 @@ async function renderNewsletter(m) {
         newBtn.addEventListener('click', () => renderNewsletterEditor(m, null));
         card.appendChild(newBtn);
 
+        // Umschalter zwischen Entwurfsliste und Archiv
+        const archivBtn = document.createElement('button');
+        archivBtn.type = 'button';
+        archivBtn.className = 'btn btn-secondary';
+        archivBtn.id = 'archiv-umschalter';
+        archivBtn.textContent = archiv ? 'Zurück zu den Entwürfen' : 'Archiv anzeigen';
+        archivBtn.style.marginTop = '1rem';
+        archivBtn.style.marginLeft = '0.5rem';
+        archivBtn.addEventListener('click', () => renderNewsletter(m, !archiv));
+        card.appendChild(archivBtn);
+
         // Testlisten-Verwaltung
         await renderTestliste(m, card);
 
     } catch (err) {
         loadingDiv.textContent = 'Fehler: ' + err.message;
         loadingDiv.style.color = 'var(--color-error)';
+    }
+}
+
+// Kopieren und Archivieren in der Entwurfsliste (catrin #20682, 0.8.4)
+async function entwurfKopieren(m, e) {
+    try {
+        const r = await apiCall(`/mandanten/${m.id}/entwuerfe/${e.id}/kopieren`, {method: 'POST', body: JSON.stringify({})});
+        showToast('Kopie angelegt. Sie bearbeiten jetzt den neuen Entwurf.', 'success');
+        renderNewsletterEditor(m, r.id);
+    } catch (err) {
+        showToast('Kopieren nicht möglich: ' + err.message, 'error');
+    }
+}
+
+async function entwurfArchivieren(m, e, wiederherstellen) {
+    try {
+        await apiCall(`/mandanten/${m.id}/entwuerfe/${e.id}/${wiederherstellen ? 'wiederherstellen' : 'archivieren'}`, {method: 'POST', body: JSON.stringify({})});
+        showToast(wiederherstellen ? 'Wieder in der Entwurfsliste.' : 'Archiviert. Zu finden unter „Archiv anzeigen“.', 'success');
+        renderNewsletter(m, wiederherstellen);
+    } catch (err) {
+        showToast((wiederherstellen ? 'Wiederherstellen' : 'Archivieren') + ' nicht möglich: ' + err.message, 'error');
     }
 }
 
