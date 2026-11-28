@@ -1,0 +1,122 @@
+"""Bildschirmfotos der Betreiber-Oberflaeche in echtem Chromium (Playwright) gegen einen lokalen MailNext-Server mit erfundenen Testdaten.
+
+Aufruf (Repository-Wurzel):  PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers python tools/ui_pruefung/bildschirmfotos.py <Zielordner> [Praefix]
+Zeigt Mandantenliste, Newsletter-Reiter (leer und mit Entwuerfen), Testliste, Abonnenten, Editor. Keine echten Daten, kein Versand, Anmeldung per Test-Ersatz.
+Voraussetzung: pip install playwright==1.64.0 (und ein Chromium unter PLAYWRIGHT_BROWSERS_PATH). Nicht Teil des Gates."""
+import json
+import os
+import sys
+import tempfile
+import threading
+from unittest import mock
+
+# Nur fuer diese Fotos: Hauptschluessel und Datenordner aus dem Test-Muster (nichts davon ist ein echter Wert)
+os.environ.setdefault("MAILNEXT_HAUPTSCHLUESSEL", "x" * 40 + "-nur-fuer-bildschirmfotos")
+os.environ.setdefault("MAILNEXT_DATEN", tempfile.mkdtemp(prefix="mailnext-fotos-"))
+WURZEL = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, WURZEL)
+sys.path.insert(0, os.path.join(WURZEL, "tests"))
+
+import betreiber_auth  # noqa: E402
+import db  # noqa: E402
+import mandanten  # noqa: E402
+import newsletter  # noqa: E402
+import schluessel  # noqa: E402
+from app import create_app  # noqa: E402
+
+PORT = 8765
+ROLLEN = [{"wert": "verein", "label": "Verein"}, {"wert": "beratungsstelle", "label": "Beratungsstelle"}]
+INTERESSEN = [{"wert": "sortnext", "label": "SortNext"}, {"wert": "booknext", "label": "BookNext"}]
+
+
+def vorbereiten():
+    """Ein Mandant 'BSt Next GmbH' mit vier Abonnentinnen, einer Testadresse und (auf Wunsch) Entwuerfen."""
+    d = {"absender_name": "BSt Next GmbH", "absender_adresse": "news@bst-next.test", "rollen": ROLLEN, "interessen": INTERESSEN,
+         "impressum_url": "https://bst-next.test/impressum", "datenschutz_url": "https://bst-next.test/datenschutz",
+         "firmenangaben": "BSt Next GmbH, Reuschenberger Strasse 11, 41472 Neuss"}
+    m = mandanten.anlegen("bstnext", "BSt Next GmbH", d, "test")
+    mandanten.einwilligung_anlegen(m["id"], "EINW-1", "Ich willige in den Newsletter ein.")
+    mandanten.versand_setzen(m["id"], {"versandmodus": "datei"}, "test")
+    m = mandanten.lesen(m["id"])
+    for adresse, tags in (("anna@beispiel.test", ["Spender"]), ("bernd@beispiel.test", ["Spender", "Verein A"]), ("clara@beispiel.test", ["Verein A"]), ("dirk@beispiel.test", [])):
+        with db.verbindung() as c:
+            c.execute("INSERT INTO abonnent(mandant_id, email, email_hmac, status, rolle, interessen, einwilligung_version, angemeldet_am, bestaetigt_am, nonce, tags) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (m["id"], adresse, schluessel.email_hmac(m["id"], adresse), "bestaetigt", "verein", json.dumps(["sortnext"]), "EINW-1",
+                                                         "2026-11-01T00:00:00Z", "2026-11-01T00:01:00Z", schluessel.neue_nonce(), json.dumps(tags)))
+    newsletter.testliste_setzen(m, ["ceb@bst-next.test"])
+    return m
+
+
+def entwuerfe_anlegen(m):
+    e1 = newsletter.anlegen(m, "Neues aus dem November", "Liebe Leserinnen und Leser,\n\nhier die Neuigkeiten.", "abonnenten", {"tags": ["Spender"]})
+    e2 = newsletter.anlegen(m, "Einladung zum Webinar", "Wir laden Sie herzlich ein.", "testliste", {})
+    e3 = newsletter.anlegen(m, "Jahresrueckblick 2025", "Ein Rueckblick.", "abonnenten", {})
+    with db.verbindung() as c:
+        c.execute("UPDATE entwurf SET status='fertig' WHERE id=?", (e3["id"],))
+    return e1, e2, e3
+
+
+def main(ziel, praefix=""):
+    from playwright.sync_api import sync_playwright
+    from werkzeug.serving import make_server
+    os.makedirs(ziel, exist_ok=True)
+    verz = tempfile.TemporaryDirectory()
+    app = create_app(os.path.join(verz.name, "t.db"))
+    m = vorbereiten()
+    server = make_server("127.0.0.1", PORT, app, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    patcher = mock.patch.object(betreiber_auth, "_bei_sortnext_fragen", return_value={"email": "catrin@bst-next.de", "betreiber": True})
+    patcher.start()
+    basis = "http://127.0.0.1:%d/betreiber/" % PORT
+
+    def foto(seite, name):
+        seite.screenshot(path=os.path.join(ziel, praefix + name + ".png"), full_page=True)
+        print("Foto:", praefix + name + ".png", flush=True)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
+        ctx.add_cookies([{"name": "bst_session", "value": "tok", "url": "http://127.0.0.1:%d" % PORT}])
+        s = ctx.new_page()
+        s.goto(basis)
+        s.wait_for_timeout(900)
+        foto(s, "01-mandantenliste")
+        s.get_by_text("BSt Next GmbH").first.click()
+        s.wait_for_timeout(900)
+        foto(s, "02-mandant-einstellungen")
+        s.get_by_role("button", name="Newsletter").first.click()
+        s.wait_for_timeout(900)
+        foto(s, "03-newsletter-leer")
+        entwuerfe_anlegen(m)
+        s.get_by_role("button", name="Abonnenten").first.click()
+        s.wait_for_timeout(700)
+        foto(s, "05-abonnenten")
+        s.get_by_role("button", name="Newsletter").first.click()
+        s.wait_for_timeout(1200)
+        foto(s, "04-newsletter-mit-entwuerfen")
+        s.get_by_text("Neues aus dem November").first.click()
+        s.wait_for_timeout(1200)
+        foto(s, "06-editor")
+        for nr, reiter in (("07", "Versand"), ("08", "Import"), ("09", "Bilder"), ("10", "KI")):
+            s.get_by_role("button", name=reiter, exact=True).first.click()
+            s.wait_for_timeout(900)
+            foto(s, nr + "-" + reiter.lower())
+        # schmaler Bildschirm (Telefon)
+        t = browser.new_context(viewport={"width": 390, "height": 800}, device_scale_factor=2)
+        t.add_cookies([{"name": "bst_session", "value": "tok", "url": "http://127.0.0.1:%d" % PORT}])
+        k = t.new_page()
+        k.goto(basis)
+        k.wait_for_timeout(700)
+        k.get_by_text("BSt Next GmbH").first.click()
+        k.wait_for_timeout(700)
+        k.get_by_role("button", name="Newsletter", exact=True).first.click()
+        k.wait_for_timeout(1000)
+        foto(k, "11-telefon-newsletter")
+        browser.close()
+    patcher.stop()
+    server.shutdown()
+    verz.cleanup()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "/tmp/mn-fotos", sys.argv[2] if len(sys.argv) > 2 else "")

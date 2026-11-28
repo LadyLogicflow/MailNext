@@ -349,19 +349,37 @@ async function showMandantDetails(mandantId, tab = 'details') {
 }
 
 function renderTabs(m, card) {
+    // Wo bin ich? Mandantenliste > Name des Mandanten (vor der Ueberschrift der Karte)
+    const krumen = document.createElement('nav');
+    krumen.className = 'brotkrumen';
+    krumen.setAttribute('aria-label', 'Pfad');
+    const zurListe = document.createElement('button');
+    zurListe.type = 'button';
+    zurListe.textContent = 'Mandanten';
+    zurListe.addEventListener('click', () => showView('liste'));
+    const trenner = document.createElement('span');
+    trenner.className = 'trenner';
+    trenner.textContent = '\u203A';
+    trenner.setAttribute('aria-hidden', 'true');
+    const aktuell = document.createElement('span');
+    aktuell.className = 'aktuell';
+    aktuell.textContent = m.name;
+    aktuell.setAttribute('aria-current', 'page');
+    krumen.appendChild(zurListe);
+    krumen.appendChild(trenner);
+    krumen.appendChild(aktuell);
+    card.insertBefore(krumen, card.firstChild);
+
+    // Reihenfolge nach dem Arbeitsablauf: Einstellungen, dann Adressen (Abonnenten, Import, Bilder), dann Newsletter schreiben und Versand
     const tabsNav = document.createElement('div');
-    tabsNav.style.marginBottom = '1.5rem';
-    tabsNav.style.borderBottom = '1px solid var(--color-border)';
-    const tabs = [{id: 'details', label: 'Einstellungen'}, {id: 'versand', label: 'Versand'}, {id: 'newsletter', label: 'Newsletter'}, {id: 'abonnenten', label: 'Abonnenten'}, {id: 'import', label: 'Import'}, {id: 'bilder', label: 'Bilder'}, {id: 'ki', label: 'KI'}];
+    tabsNav.className = 'reiter';
+    const tabs = [{id: 'details', label: 'Einstellungen'}, {id: 'abonnenten', label: 'Abonnenten'}, {id: 'import', label: 'Import'}, {id: 'bilder', label: 'Bilder'}, {id: 'newsletter', label: 'Newsletter'}, {id: 'versand', label: 'Versand'}, {id: 'ki', label: 'KI'}];
     tabs.forEach(tab => {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.textContent = tab.label;
-        btn.style.padding = '0.5rem 1rem';
-        btn.style.background = 'none';
-        btn.style.border = 'none';
-        btn.style.borderBottom = state.currentTab === tab.id ? '2px solid var(--color-primary)' : '2px solid transparent';
-        btn.style.cursor = 'pointer';
-        btn.style.fontWeight = state.currentTab === tab.id ? '600' : 'normal';
+        btn.className = 'reiter-btn' + (state.currentTab === tab.id ? ' aktiv' : '');
+        if (state.currentTab === tab.id) btn.setAttribute('aria-current', 'page');
         btn.addEventListener('click', () => showMandantDetails(m.id, tab.id));
         tabsNav.appendChild(btn);
     });
@@ -454,7 +472,7 @@ function renderMandantDetails(m) {
         const hint = document.createElement('small');
         hint.textContent = '#rrggbb';
         hint.style.marginLeft = '0.5rem';
-        hint.style.color = '#9ca3af';
+        hint.style.color = 'var(--ink-soft)';
         wrapper.appendChild(hint);
 
         input.addEventListener('input', () => {
@@ -527,7 +545,7 @@ function renderMandantDetails(m) {
     logoGroup.appendChild(logoSelect);
     const logoHint = document.createElement('small');
     logoHint.textContent = 'Bilder erst im Tab "Bilder" hochladen';
-    logoHint.style.color = '#6b7280';
+    logoHint.style.color = 'var(--ink-soft)';
     logoGroup.appendChild(logoHint);
     form.appendChild(logoGroup);
 
@@ -658,7 +676,7 @@ function renderMandantDetails(m) {
         const einwListe = document.createElement('div');
         einwListe.style.marginBottom = '1rem';
         einwListe.style.padding = '0.75rem';
-        einwListe.style.background = '#f9fafb';
+        einwListe.style.background = 'var(--paper)';
         einwListe.style.borderRadius = '6px';
         const einwListeTitle = document.createElement('strong');
         einwListeTitle.textContent = 'Bestehende Versionen:';
@@ -1176,7 +1194,7 @@ async function renderMandantKI(m) {
             const hinweisDiv = document.createElement('div');
             hinweisDiv.style.marginTop = '1rem';
             hinweisDiv.style.padding = '1rem';
-            hinweisDiv.style.background = '#f0f9ff';
+            hinweisDiv.style.background = 'var(--navy-100)';
             hinweisDiv.style.borderRadius = '6px';
             hinweisDiv.style.whiteSpace = 'pre-wrap';
             hinweisDiv.textContent = ki.hinweis;
@@ -1335,7 +1353,11 @@ async function renderNewsletter(m, archiv = false) {
                 row.appendChild(formatCell);
 
                 const statusCell = document.createElement('td');
-                statusCell.textContent = e.status;
+                statusCell.className = 'status';
+                const statusMarke = document.createElement('span');
+                statusMarke.className = 'status-marke status-' + e.status;
+                statusMarke.textContent = e.status;
+                statusCell.appendChild(statusMarke);
                 row.appendChild(statusCell);
 
                 const zielCell = document.createElement('td');
@@ -1344,15 +1366,17 @@ async function renderNewsletter(m, archiv = false) {
                 if (e.ziel === 'abonnenten' && e.status === 'entwurf') zaehleEmpfaenger(m, e, zielCell);
 
                 const erstelltCell = document.createElement('td');
-                erstelltCell.textContent = new Date(e.erstellt).toLocaleString('de-DE');
+                erstelltCell.className = 'datum';
+                erstelltCell.textContent = new Date(e.erstellt).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'});
                 row.appendChild(erstelltCell);
 
                 // Aktionen (catrin #20682): Kopieren = neuer Entwurf aus diesem, Archivieren = aus der Liste nehmen (nicht loeschen), im Archiv Wiederherstellen
                 const aktionenCell = document.createElement('td');
+                aktionenCell.className = 'aktionen';
                 const aktion = (beschriftung, tun) => {
                     const b = document.createElement('button');
                     b.type = 'button';
-                    b.className = 'btn btn-secondary';
+                    b.className = 'btn btn-secondary btn-klein';
                     b.textContent = beschriftung;
                     b.addEventListener('click', (ev) => { ev.stopPropagation(); tun(); });
                     aktionenCell.appendChild(b);
@@ -1366,20 +1390,28 @@ async function renderNewsletter(m, archiv = false) {
             table.appendChild(tbody);
             card.appendChild(table);
         } else {
-            const noEntwuerfe = document.createElement('p');
-            noEntwuerfe.textContent = archiv ? 'Das Archiv ist leer.' : 'Noch keine Entwürfe vorhanden.';
-            noEntwuerfe.style.color = '#6b7280';
+            const noEntwuerfe = document.createElement('div');
+            noEntwuerfe.className = 'leer-karte';
+            noEntwuerfe.innerHTML = '<svg class="leer-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="8,4 16,12 8,20"/></svg>';
+            const leerTitel = document.createElement('strong');
+            leerTitel.textContent = archiv ? 'Das Archiv ist leer.' : 'Noch keine Entwürfe vorhanden.';
+            noEntwuerfe.appendChild(leerTitel);
+            const leerText = document.createElement('span');
+            leerText.textContent = archiv ? 'Archivierte Newsletter erscheinen hier und lassen sich wiederherstellen oder kopieren.'
+                : 'Legen Sie mit „Neuer Entwurf“ Ihren ersten Newsletter an oder kopieren Sie später einen fertigen.';
+            noEntwuerfe.appendChild(leerText);
             card.appendChild(noEntwuerfe);
         }
 
         // Neuen Entwurf erstellen Button
+        const leiste = document.createElement('div');
+        leiste.className = 'aktionsleiste';
         const newBtn = document.createElement('button');
         newBtn.type = 'button';
-        newBtn.className = 'btn btn-primary';
+        newBtn.className = 'btn btn-akzent';
         newBtn.textContent = 'Neuer Entwurf';
-        newBtn.style.marginTop = '1rem';
         newBtn.addEventListener('click', () => renderNewsletterEditor(m, null));
-        card.appendChild(newBtn);
+        leiste.appendChild(newBtn);
 
         // Umschalter zwischen Entwurfsliste und Archiv
         const archivBtn = document.createElement('button');
@@ -1387,13 +1419,16 @@ async function renderNewsletter(m, archiv = false) {
         archivBtn.className = 'btn btn-secondary';
         archivBtn.id = 'archiv-umschalter';
         archivBtn.textContent = archiv ? 'Zurück zu den Entwürfen' : 'Archiv anzeigen';
-        archivBtn.style.marginTop = '1rem';
-        archivBtn.style.marginLeft = '0.5rem';
         archivBtn.addEventListener('click', () => renderNewsletter(m, !archiv));
-        card.appendChild(archivBtn);
+        leiste.appendChild(archivBtn);
+        card.appendChild(leiste);
 
-        // Testlisten-Verwaltung
-        await renderTestliste(m, card);
+        // Testlisten-Verwaltung: eigene Karte unter den Entwuerfen (zwei getrennte Aufgaben, nicht ein Block)
+        const testCard = document.createElement('div');
+        testCard.className = 'card';
+        testCard.id = 'testliste-karte';
+        main.appendChild(testCard);
+        await renderTestliste(m, testCard);
 
     } catch (err) {
         loadingDiv.textContent = 'Fehler: ' + err.message;
@@ -1427,12 +1462,11 @@ async function entwurfArchivieren(m, e, wiederherstellen) {
 async function renderTestliste(m, card) {
     const subtitle = document.createElement('h3');
     subtitle.textContent = 'Testliste';
-    subtitle.style.marginTop = '2rem';
     card.appendChild(subtitle);
 
     const description = document.createElement('p');
     description.textContent = 'E-Mail-Adressen für Test-Versendungen (max. 50)';
-    description.style.color = '#6b7280';
+    description.style.color = 'var(--ink-soft)';
     description.style.marginBottom = '1rem';
     card.appendChild(description);
 
@@ -1463,25 +1497,18 @@ function renderTestlisteUI(m, container, adressen) {
     // Empfänger-Zähler
     const counter = document.createElement('div');
     counter.id = 'testliste-counter';
+    counter.className = 'testliste-zahl';
     counter.textContent = `Empfänger: ${adressen.length}`;
-    counter.style.marginBottom = '1rem';
-    counter.style.fontWeight = 'bold';
     container.appendChild(counter);
 
     // Eingabefeld + Button
     const inputGroup = document.createElement('div');
-    inputGroup.style.display = 'flex';
-    inputGroup.style.gap = '0.5rem';
-    inputGroup.style.marginBottom = '1rem';
+    inputGroup.className = 'eingabezeile';
 
     const emailInput = document.createElement('input');
     emailInput.type = 'email';
     emailInput.id = 'testliste-email-input';
     emailInput.placeholder = 'E-Mail-Adresse eingeben';
-    emailInput.style.flex = '1';
-    emailInput.style.padding = '0.5rem';
-    emailInput.style.border = '1px solid var(--color-border)';
-    emailInput.style.borderRadius = '0.25rem';
 
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
@@ -1543,29 +1570,22 @@ function renderTestlisteUI(m, container, adressen) {
     // Liste der Adressen
     if (adressen.length > 0) {
         const list = document.createElement('ul');
-        list.style.listStyle = 'none';
-        list.style.padding = '0';
-        list.style.margin = '0';
+        list.className = 'adressliste';
 
         adressen.forEach(email => {
             const item = document.createElement('li');
-            item.style.display = 'flex';
-            item.style.justifyContent = 'space-between';
-            item.style.alignItems = 'center';
-            item.style.padding = '0.5rem';
-            item.style.borderBottom = '1px solid var(--color-border)';
-
             const emailSpan = document.createElement('span');
             emailSpan.textContent = email;
             item.appendChild(emailSpan);
 
             const deleteBtn = document.createElement('button');
             deleteBtn.type = 'button';
-            deleteBtn.className = 'btn btn-secondary';
+            deleteBtn.className = 'btn btn-gefahr btn-klein';
             deleteBtn.textContent = 'Löschen';
-            deleteBtn.style.padding = '0.25rem 0.75rem';
-            deleteBtn.style.fontSize = '0.875rem';
+            deleteBtn.setAttribute('aria-label', `${email} aus der Testliste löschen`);
             deleteBtn.addEventListener('click', async () => {
+                // Rueckfrage (Usability 28.11.2026): ein Fehlklick darf keine Adresse entfernen
+                if (!confirm(`${email} aus der Testliste entfernen?`)) return;
                 const neueAdressen = adressen.filter(a => a !== email);
                 await saveTestliste(m, neueAdressen, container);
             });
@@ -1578,7 +1598,7 @@ function renderTestlisteUI(m, container, adressen) {
     } else {
         const empty = document.createElement('p');
         empty.textContent = 'Noch keine Adressen in der Testliste.';
-        empty.style.color = '#6b7280';
+        empty.style.color = 'var(--ink-soft)';
         container.appendChild(empty);
     }
 }
@@ -1724,7 +1744,7 @@ async function renderNewsletterEditor(m, entwurfId) {
             kiGroup.id = 'ki-gruppe';
             kiGroup.style.marginTop = '1.5rem';
             kiGroup.style.padding = '1rem';
-            kiGroup.style.background = '#f0f9ff';
+            kiGroup.style.background = 'var(--navy-100)';
             kiGroup.style.borderRadius = '6px';
 
             const kiTitle = document.createElement('h4');
@@ -1735,7 +1755,7 @@ async function renderNewsletterEditor(m, entwurfId) {
             if (kiSettings.hinweis) {
                 const hinweisP = document.createElement('p');
                 hinweisP.style.fontSize = '0.875rem';
-                hinweisP.style.color = '#6b7280';
+                hinweisP.style.color = 'var(--ink-soft)';
                 hinweisP.style.marginBottom = '0.75rem';
                 hinweisP.textContent = kiSettings.hinweis;
                 kiGroup.appendChild(hinweisP);
@@ -1797,7 +1817,7 @@ async function renderNewsletterEditor(m, entwurfId) {
             vorschauBetreffText.id = 'ki-vorschau-betreff-text';
             vorschauBetreffText.style.marginTop = '0.25rem';
             vorschauBetreffText.style.padding = '0.5rem';
-            vorschauBetreffText.style.background = '#f9fafb';
+            vorschauBetreffText.style.background = 'var(--paper)';
             vorschauBetreffText.style.borderRadius = '4px';
             vorschauBetreff.appendChild(vorschauBetreffText);
             vorschauContainer.appendChild(vorschauBetreff);
@@ -1810,7 +1830,7 @@ async function renderNewsletterEditor(m, entwurfId) {
             vorschauTextContent.id = 'ki-vorschau-text';
             vorschauTextContent.style.marginTop = '0.25rem';
             vorschauTextContent.style.padding = '0.5rem';
-            vorschauTextContent.style.background = '#f9fafb';
+            vorschauTextContent.style.background = 'var(--paper)';
             vorschauTextContent.style.borderRadius = '4px';
             vorschauTextContent.style.whiteSpace = 'pre-wrap';
             vorschauTextDiv.appendChild(vorschauTextContent);
@@ -1863,7 +1883,7 @@ async function renderNewsletterEditor(m, entwurfId) {
                 if (altesLayout) {
                     const hinweisAlt = document.createElement('p');
                     hinweisAlt.className = 'layout-hinweis-v1';
-                    hinweisAlt.style.color = '#6b7280';
+                    hinweisAlt.style.color = 'var(--ink-soft)';
                     hinweisAlt.textContent = 'Dieser Entwurf nutzt das frühere Layout mit einer Spalte und bleibt so. Neue Entwürfe haben zwei Spalten.';
                     layoutHost.appendChild(hinweisAlt);
                 }
@@ -1994,7 +2014,7 @@ async function renderNewsletterEditor(m, entwurfId) {
             tagsModusHint.textContent = 'Zwischen Rolle, Interessen und Tags gilt immer UND.';
             tagsModusHint.style.display = 'block';
             tagsModusHint.style.marginTop = '0.25rem';
-            tagsModusHint.style.color = '#6b7280';
+            tagsModusHint.style.color = 'var(--ink-soft)';
             tagsModusGroup.appendChild(tagsModusHint);
             const segmentFehler = document.createElement('div');
             segmentFehler.id = 'segment-fehler';
@@ -2046,7 +2066,7 @@ async function renderNewsletterEditor(m, entwurfId) {
         const vorschauDiv = document.createElement('div');
         vorschauDiv.style.marginTop = '1.5rem';
         vorschauDiv.style.padding = '1rem';
-        vorschauDiv.style.background = '#f0f9ff';
+        vorschauDiv.style.background = 'var(--navy-100)';
         vorschauDiv.style.borderRadius = '6px';
         const vorschauText = document.createElement('strong');
         vorschauText.id = 'vorschau-anzahl';
@@ -2087,7 +2107,7 @@ async function renderNewsletterEditor(m, entwurfId) {
 
             const freigebenBtn = document.createElement('button');
             freigebenBtn.type = 'button';
-            freigebenBtn.className = 'btn btn-primary';
+            freigebenBtn.className = 'btn btn-akzent btn-freigeben';
             freigebenBtn.textContent = 'Freigeben & Versenden';
             freigebenBtn.addEventListener('click', () => freigebenEntwurf(m, entwurfId, entwurf.content_hash));
             actions.appendChild(freigebenBtn);
@@ -2483,28 +2503,20 @@ async function renderAbonnenten(m) {
         // Kennzahlen
         const stats = data.kennzahlen || {};
         const statsDiv = document.createElement('div');
-        statsDiv.style.display = 'grid';
-        statsDiv.style.gridTemplateColumns = 'repeat(4, 1fr)';
-        statsDiv.style.gap = '1rem';
-        statsDiv.style.marginBottom = '1.5rem';
+        statsDiv.className = 'kennzahlen';
         [{label: 'Bestätigt', value: stats.bestaetigt || 0, color: 'success'},
          {label: 'Unbestätigt', value: stats.unbestaetigt || 0, color: 'warning'},
          {label: 'Abgemeldet', value: stats.abgemeldet || 0, color: 'error'},
          {label: 'Unzustellbar', value: stats.unzustellbar || 0, color: 'error'}
         ].forEach(s => {
             const box = document.createElement('div');
-            box.style.padding = '1rem';
-            box.style.background = '#f9fafb';
-            box.style.borderRadius = '6px';
-            box.style.textAlign = 'center';
+            box.className = 'kennzahl';
             const num = document.createElement('div');
-            num.style.fontSize = '2rem';
-            num.style.fontWeight = '700';
+            num.className = 'kennzahl-wert';
             num.textContent = s.value;
             box.appendChild(num);
             const lbl = document.createElement('div');
-            lbl.style.fontSize = '0.875rem';
-            lbl.style.color = '#6b7280';
+            lbl.className = 'kennzahl-name';
             lbl.textContent = s.label;
             box.appendChild(lbl);
             statsDiv.appendChild(box);
@@ -2524,7 +2536,7 @@ async function renderAbonnenten(m) {
         leiste.id = 'tags-leiste';
         leiste.style.margin = '0 0 1rem';
         leiste.style.padding = '1rem';
-        leiste.style.background = '#f9fafb';
+        leiste.style.background = 'var(--paper)';
         leiste.style.borderRadius = '6px';
         const leisteTitel = document.createElement('strong');
         leisteTitel.textContent = 'Tags für mehrere Adressen';
@@ -2573,7 +2585,7 @@ async function renderAbonnenten(m) {
         leisteFehler.className = 'field-error hidden';
         leiste.appendChild(leisteFehler);
         const leisteHinweis = document.createElement('small');
-        leisteHinweis.style.color = '#6b7280';
+        leisteHinweis.style.color = 'var(--ink-soft)';
         leisteHinweis.textContent = 'Nur bestätigte Adressen können Tags bekommen. Groß-/Kleinschreibung ist egal, höchstens 40 Zeichen, höchstens 20 Tags je Adresse.';
         leiste.appendChild(leisteHinweis);
         card.appendChild(leiste);
@@ -2734,7 +2746,7 @@ async function renderAbonnenten(m) {
             zeile.className = 'abo-tags-zeile';
             const zelle = document.createElement('td');
             zelle.colSpan = 10;
-            zelle.style.background = '#f9fafb';
+            zelle.style.background = 'var(--paper)';
             const chips = document.createElement('div');
             chips.className = 'abo-tags-chips';
             chips.style.display = 'flex';
@@ -2853,7 +2865,7 @@ async function renderAbonnentHinzufuegen(m, card) {
     const section = document.createElement('div');
     section.style.marginBottom = '2rem';
     section.style.padding = '1.5rem';
-    section.style.background = '#f9fafb';
+    section.style.background = 'var(--paper)';
     section.style.borderRadius = '6px';
 
     const subtitle = document.createElement('h3');
@@ -2897,7 +2909,7 @@ async function renderAbonnentHinzufuegen(m, card) {
     quelleGroup.appendChild(quelleInput);
     const quelleHelp = document.createElement('small');
     quelleHelp.textContent = 'Wie liegt die Einwilligung vor? z. B. Papierformular vom 12.11.';
-    quelleHelp.style.color = '#6b7280';
+    quelleHelp.style.color = 'var(--ink-soft)';
     quelleGroup.appendChild(quelleHelp);
     form.appendChild(quelleGroup);
 
@@ -2973,8 +2985,8 @@ async function renderAbonnentHinzufuegen(m, card) {
     successDiv.className = 'hidden';
     successDiv.style.padding = '1rem';
     successDiv.style.marginTop = '1rem';
-    successDiv.style.background = '#d1fae5';
-    successDiv.style.color = '#065f46';
+    successDiv.style.background = 'var(--lime-100)';
+    successDiv.style.color = 'var(--lime-600)';
     successDiv.style.borderRadius = '6px';
     form.appendChild(successDiv);
 
@@ -3081,8 +3093,8 @@ async function renderAbonnentHinzufuegen(m, card) {
                 // Warnung anzeigen, Eingaben behalten
                 errorDiv.textContent = message;
                 errorDiv.className = 'error';
-                errorDiv.style.background = '#fef3c7';
-                errorDiv.style.color = '#92400e';
+                errorDiv.style.background = 'var(--navy-100)';
+                errorDiv.style.color = 'var(--navy-700)';
                 showToast(message, 'error');
             }
 
@@ -3135,7 +3147,7 @@ function renderImport(m) {
     fileHint.textContent = 'Maximal 3 MB, 20.000 Zeilen. Gelesen werden nur die Spalten E-Mail, Status und Tags.';
     fileHint.style.display = 'block';
     fileHint.style.marginTop = '0.25rem';
-    fileHint.style.color = '#6b7280';
+    fileHint.style.color = 'var(--ink-soft)';
     fileGroup.appendChild(fileHint);
     form.appendChild(fileGroup);
 
@@ -3565,7 +3577,7 @@ function renderBilderUpload(m, card) {
     const section = document.createElement('div');
     section.style.marginBottom = '2rem';
     section.style.padding = '1.5rem';
-    section.style.background = '#f9fafb';
+    section.style.background = 'var(--paper)';
     section.style.borderRadius = '6px';
 
     const uploadTitle = document.createElement('h4');
@@ -3589,7 +3601,7 @@ function renderBilderUpload(m, card) {
     fileGroup.appendChild(fileInput);
     const fileHelp = document.createElement('small');
     fileHelp.textContent = 'JPG, PNG oder WebP, maximal 5 MB';
-    fileHelp.style.color = '#6b7280';
+    fileHelp.style.color = 'var(--ink-soft)';
     fileGroup.appendChild(fileHelp);
     form.appendChild(fileGroup);
 
@@ -3609,7 +3621,7 @@ function renderBilderUpload(m, card) {
     altGroup.appendChild(altInput);
     const altHelp = document.createElement('small');
     altHelp.textContent = '1-150 Zeichen';
-    altHelp.style.color = '#6b7280';
+    altHelp.style.color = 'var(--ink-soft)';
     altGroup.appendChild(altHelp);
     form.appendChild(altGroup);
 
@@ -3701,7 +3713,7 @@ async function loadBilderListe(m, container) {
         if (!data || data.length === 0) {
             const empty = document.createElement('p');
             empty.textContent = 'Noch keine Bilder hochgeladen.';
-            empty.style.color = '#6b7280';
+            empty.style.color = 'var(--ink-soft)';
             container.appendChild(empty);
             return;
         }
@@ -3737,13 +3749,13 @@ async function loadBilderListe(m, container) {
             const size = document.createElement('div');
             size.textContent = `${bild.breite}×${bild.hoehe} px, ${Math.round(bild.groesse_bytes / 1024)} KB`;
             size.style.fontSize = '0.875rem';
-            size.style.color = '#6b7280';
+            size.style.color = 'var(--ink-soft)';
             item.appendChild(size);
 
             if (bild.in_verwendung) {
                 const usage = document.createElement('div');
                 usage.textContent = 'In Verwendung';
-                usage.style.color = '#059669';
+                usage.style.color = 'var(--lime-600)';
                 usage.style.fontSize = '0.875rem';
                 usage.style.fontWeight = '600';
                 usage.style.marginTop = '0.25rem';

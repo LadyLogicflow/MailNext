@@ -158,6 +158,10 @@ async function main() {
       ki_vorschau_betreff: doc.getElementById('ki-vorschau-betreff') && !doc.getElementById('ki-vorschau-betreff').classList.contains('hidden') ? doc.getElementById('ki-vorschau-betreff-text').textContent : null,
       ki_fehler: doc.getElementById('ki-verbesserung-error') && !doc.getElementById('ki-verbesserung-error').classList.contains('hidden') ? doc.getElementById('ki-verbesserung-error').textContent : null,
       dom_hat_schluessel: arg.schluessel ? doc.documentElement.outerHTML.includes(arg.schluessel) : null,
+      reiter: [...doc.querySelectorAll('.reiter-btn')].map(b => b.textContent + (b.classList.contains('aktiv') ? '*' : '')),
+      krumen: doc.querySelector('.brotkrumen') ? doc.querySelector('.brotkrumen').textContent : null,
+      karten: [...doc.querySelectorAll('#main > .card')].map(c => c.id || 'karte'),
+      leer: doc.querySelector('.leer-karte') ? doc.querySelector('.leer-karte').textContent : null,
       listen_zeilen: [...doc.querySelectorAll('#main tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()))});
     for (const op of arg.ops) {
       const vor = requests.length; alerts.length = 0;
@@ -193,7 +197,7 @@ async function main() {
         if (!knopf) throw new Error('Knopf nicht in der Zeile: ' + op.knopf);
         knopf.click(); await sleep(op.ms || 1000);
       }
-      if (op.op === 'knopf') await klick(op.text);
+      if (op.op === 'knopf') { if (op.bestaetigen !== undefined) win.__bestaetigen = op.bestaetigen; await klick(op.text); await sleep(op.ms || 600); }
       if (op.op === 'ki_anweisung') doc.getElementById('ki-anweisung').value = op.wert;
       if (op.op === 'ki_verbessern') {
         out.knoepfe_vor_ki = [...doc.querySelectorAll('#main button')].map(b => b.textContent.trim());

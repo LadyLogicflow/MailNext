@@ -485,6 +485,36 @@ class TestEditor(MN):
         self.assertEqual(alle[1]["content_hash"], alle[0]["content_hash"])
         self.assertEqual(z["vorschau"], "Empfänger: 2")                                          # Zielgruppe mitkopiert (Tag Spender: a, b)
 
+    # ----- 0.9.0 (catrin #20695): Gestaltung nach Stylebook und Bedienbarkeit -----
+
+    def test_reiter_reihenfolge_brotkrumen_und_zwei_karten_im_newsletter_reiter(self):
+        m = self.vorbereiten()
+        s = self.ops([{"op": "warten", "ms": 500}])
+        z = s[0]["zustand"]
+        self.assertEqual(z["reiter"], ["Einstellungen", "Abonnenten", "Import", "Bilder", "Newsletter*", "Versand", "KI"])      # Arbeitsablauf, aktiver Reiter markiert
+        self.assertEqual(z["krumen"].replace("\u203a", ">"), "Mandanten>HILO e. V.")                                           # Wo bin ich?
+        self.assertEqual(z["karten"], ["karte", "testliste-karte"])                                                            # Entwuerfe und Testliste getrennt
+
+    def test_leerer_zustand_erklaert_den_naechsten_schritt(self):
+        m = self.vorbereiten()
+        s = self.ops([{"op": "warten", "ms": 500}])
+        leer = s[0]["zustand"]["leer"]
+        self.assertIn("Noch keine Entwürfe vorhanden.", leer)
+        self.assertIn("Neuer Entwurf", leer)
+        self.assertIn("Neuer Entwurf", s[0]["zustand"]["knoepfe"])                                                            # der Knopf steht darunter
+
+    def test_testliste_loeschen_verlangt_eine_bestaetigung(self):
+        import newsletter
+        m = self.vorbereiten()
+        newsletter.testliste_setzen(m, ["a@beispiel.de", "b@beispiel.de"])
+        s = self.ops([{"op": "knopf", "text": "Löschen", "bestaetigen": False}])
+        self.assertTrue(any(a.startswith("confirm:") and "a@beispiel.de" in a and "Testliste" in a for a in s[0]["alerts"]), s[0]["alerts"])
+        self.assertEqual([r for r in s[0]["requests"] if r.startswith("PUT ")], [])                                          # abgelehnt: nichts gespeichert
+        self.assertEqual(newsletter.testliste(m), ["a@beispiel.de", "b@beispiel.de"])
+        s = self.ops([{"op": "knopf", "text": "Löschen", "bestaetigen": True, "ms": 900}])
+        self.assertEqual(len([r for r in s[0]["requests"] if r.startswith("PUT ") and "testliste" in r]), 1)                 # bestaetigt: genau eine Adresse weniger
+        self.assertEqual(newsletter.testliste(m), ["b@beispiel.de"])
+
     def test_entwurfsliste_zeigt_die_einschraenkung_und_die_empfaengerzahl(self):
         """catrin #20666 (28.11.2026): die Spalte Ziel nannte nur den Rohwert \"abonnenten\" und wirkte wie \"an alle\". Jetzt steht die Einschraenkung
         aus dem Segment da, bei noch nicht freigegebenen Entwuerfen mit der tatsaechlichen Empfaengerzahl (a, b: Spender; b, c: Verein A; d ohne Tag)."""

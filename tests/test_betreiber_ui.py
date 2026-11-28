@@ -46,8 +46,10 @@ class UiTests(unittest.TestCase):
         html = self._html()
         self.assertIn("<title>MailNext</title>", html)                              # ohne \"Betreiber\"
         self.assertNotIn("Betreiber", re.search(r"<title>(.*?)</title>", html, re.S).group(1))
-        self.assertIn('<h1>MailNext</h1>', html)
+        # Stylebook v1.1 (0.9.0): Produktname dominant als Wortmarke Mail + Next (Lime) + Chevron, die Dachmarke BSt Next klein daneben; Titel/aria-label bleiben Klartext
+        self.assertRegex(html, r'<h1 class="produktname" aria-label="MailNext"><span class="pn-kern">Mail</span><span class="pn-next">Next</span><svg class="pn-chevron"')
         self.assertIn('<img src="bstnext-logo-white.svg" alt="BSt Next" class="header-logo">', html)
+        self.assertLess(html.index('class="produktname"'), html.index('class="header-logo"'))        # der Produktname steht vor der Dachmarke
         # strenge CSP (style-src 'self', script-src 'self'): keine Inline-Stile, -Skripte oder -Ereignisse
         self.assertNotRegex(html, r"(?i)<style|\sstyle\s*=|<script(?![^>]*\ssrc=)|\son[a-z]+\s*=|javascript:")
 
@@ -62,6 +64,41 @@ class UiTests(unittest.TestCase):
             self.assertEqual((teile.scheme, teile.netloc), ("", ""), "nur lokale Dateien: " + v)
             self.assertFalse(v.startswith("/"), v)                                      # relativ unter /betreiber/
             self.assertEqual(self.c.get("/betreiber/" + v).status_code, 200, v)
+
+    # ----- 0.9.0: Gestaltung nach BSt Next Stylebook v1.1 -----
+
+    PALETTE = {"0b2545", "15355f", "1e4a8a", "e8f0f8", "a3e635", "6abf1e", "4d7c0f", "ecfccb", "f8fafc", "15191f", "4b5563",     # Stylebook: Navy, Lime, Paper, Ink
+               "d4dfec", "aebfd3",                                                                                           # Linien (Navy-Familie)
+               "b42318", "fff"}                                                                                               # Fehlerzustand und Weiss
+
+    def test_schriften_werden_selbst_ausgeliefert_und_sind_eingebunden(self):
+        import re
+        css = self.c.get("/betreiber/betreiber.css").get_data(as_text=True)
+        urls = re.findall(r"url\('([^']+)'\)", css)
+        self.assertEqual(sorted(urls), ["ArchivoBlack.woff2", "Inter.woff2", "JetBrainsMono.woff2"])
+        for u in urls:
+            r = self.c.get("/betreiber/" + u)
+            self.assertEqual(r.status_code, 200, u)
+            self.assertEqual(r.get_data()[:4], b"wOF2", u)                                  # echte woff2-Datei
+            self.assertIn("default-src 'self'", r.headers["Content-Security-Policy"])      # Schrift nur von uns (keine externe Quelle)
+        for familie in ("Archivo Black", "Inter", "JetBrains Mono"):
+            self.assertIn("font-family: '%s'" % familie, css)
+        self.assertNotRegex(css, r"(?i)url\(\s*['\"]?(https?:)?//")                         # nirgends ein externer Schriftendienst
+        self.assertEqual(self.c.get("/betreiber/LIZENZ-Schriften-OFL.txt").status_code, 404)  # die Lizenzdatei liegt im Repository, wird aber nicht ausgeliefert
+
+    def test_css_benutzt_nur_stylebook_farben(self):
+        import re
+        css = self.c.get("/betreiber/betreiber.css").get_data(as_text=True)
+        farben = {f.lower().lstrip("#") for f in re.findall(r"#([0-9a-fA-F]{3,6})\b", css)}
+        self.assertFalse(farben - self.PALETTE, "Farben ausserhalb der Stylebook-Palette: %s" % sorted(farben - self.PALETTE))
+        for pflicht in ("0b2545", "a3e635", "4d7c0f", "f8fafc"):                          # Navy 900, Lime 300, Lime 600, Paper kommen vor
+            self.assertIn(pflicht, farben)
+
+    def test_skript_enthaelt_keine_alten_grautoene(self):
+        import re
+        js = self.c.get("/betreiber/betreiber.js").get_data(as_text=True)
+        for alt in ("#6b7280", "#9ca3af", "#f9fafb", "#f0f9ff", "#d1fae5", "#065f46", "#fef3c7", "#92400e", "#059669"):
+            self.assertNotIn(alt, js, alt)
 
     def test_logo_wird_als_svg_ausgeliefert_und_ist_inaktiv(self):
         import re
