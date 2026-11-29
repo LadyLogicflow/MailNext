@@ -23,7 +23,10 @@ STANDARD_DESIGN = {
     "impressum_url": "", "datenschutz_url": "", "basis_url": "", "betreff_bestaetigung": "",
     "rollen": [], "interessen": [], "cors_ursprunge": [],
     "logo_bild_id": None, "balken_farbe": "",
+    "logo_breite": "gross",
 }
+#: Breite des Logos im Mail-Kopf und in der Browser-Ansicht (0.9.6, catrin #20772): Höchstbreite in px je Stufe; Standard gross.
+LOGO_BREITEN = {"klein": 200, "mittel": 400, "gross": 600}
 ERLAUBT = set(STANDARD_DESIGN)
 
 VERSANDMODI = ("aus", "datei", "smtp")
@@ -85,6 +88,8 @@ def design_pruefen(eingabe: dict, basis: dict | None = None) -> dict:
         d[f] = _url(d[f], f)
     if d["logo_bild_id"] is not None and (isinstance(d["logo_bild_id"], bool) or not isinstance(d["logo_bild_id"], int) or d["logo_bild_id"] < 1):
         raise Ungueltig("logo_bild_id muss eine Bild-Nummer oder null sein")
+    if d["logo_breite"] not in LOGO_BREITEN:
+        raise Ungueltig("logo_breite muss eine von %s sein" % ", ".join(LOGO_BREITEN))
     if d["balken_farbe"] and not FARBE.match(str(d["balken_farbe"])):
         raise Ungueltig("balken_farbe muss eine Farbe wie #1f3a5f sein (oder leer = Primärfarbe)")
     d["balken_farbe"] = str(d["balken_farbe"] or "")

@@ -845,6 +845,27 @@ function renderMandantDetails(m, abschnitt = 'allgemein') {
     schriftGroup.appendChild(schriftSelect);
     teile.allgemein.appendChild(schriftGroup);
 
+    // Logo-Breite im Mail-Kopf und in der Browser-Ansicht (0.9.6, catrin #20772)
+    const logoBreiteGroup = document.createElement('div');
+    logoBreiteGroup.className = 'form-group';
+    const logoBreiteLabel = document.createElement('label');
+    logoBreiteLabel.textContent = 'Logo-Größe im Newsletter';
+    logoBreiteGroup.appendChild(logoBreiteLabel);
+    const logoBreiteSelect = document.createElement('select');
+    logoBreiteSelect.id = 'edit-logo_breite';
+    [['gross', 'Groß (bis 600 px, volle Breite)'], ['mittel', 'Mittel (bis 400 px)'], ['klein', 'Klein (bis 200 px)']].forEach(([wert, text]) => {
+        const opt = document.createElement('option');
+        opt.value = wert;
+        opt.textContent = text;
+        opt.selected = (m.design.logo_breite || 'gross') === wert;
+        logoBreiteSelect.appendChild(opt);
+    });
+    logoBreiteGroup.appendChild(logoBreiteSelect);
+    const logoBreiteHint = document.createElement('small');
+    logoBreiteHint.textContent = 'Das Logo steht zentriert oben im Kopf; es wird nie größer als das hochgeladene Bild.';
+    logoBreiteGroup.appendChild(logoBreiteHint);
+    teile.allgemein.appendChild(logoBreiteGroup);
+
     // Absender und Links
     [
         {id: 'absender_name', label: 'Absender-Name', type: 'text', max: 100, ziel: 'absender'},
@@ -1067,6 +1088,7 @@ function renderMandantDetails(m, abschnitt = 'allgemein') {
             farbe_text: document.getElementById('edit-farbe_text').value,
             balken_farbe: document.getElementById('edit-balken_primaer').checked ? '' : document.getElementById('edit-balken_farbe').value,
             schrift: document.getElementById('edit-schrift').value,
+            logo_breite: document.getElementById('edit-logo_breite').value,
             logo_bild_id: document.getElementById('edit-logo_bild_id').value ? parseInt(document.getElementById('edit-logo_bild_id').value) : null,
             logo_url: document.getElementById('edit-logo_url').value.trim(),
             absender_name: document.getElementById('edit-absender_name').value.trim(),

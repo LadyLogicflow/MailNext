@@ -226,6 +226,29 @@ class TestOberflaecheStatisch(unittest.TestCase):
         for muster in ("'layout-teilung'", "teilung: teilungWahl.value", "(daten && daten.teilung) || '2:1'", "layout-spalten"):
             self.assertIn(muster, q, muster)
 
+    def test_chevron_ist_ein_svg_in_x_hoehe_und_die_logo_groesse_ist_waehlbar(self):
+        """v0.9.6 (catrin #20772/#20776): Chevron der Wortmarke = SVG-Polyline mit drei Punkten (kein Textzeichen), Hoehe = x-Hoehe des t (0,53 em); Logo-Groesse im Formular."""
+        import re
+        basis = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "betreiber")
+        with open(os.path.join(basis, "index.html"), encoding="utf-8") as f:
+            kopf = f.read()
+        m = re.search(r'<h1 class="produktname"[^>]*>(.*?)</h1>', kopf, re.S)
+        self.assertIsNotNone(m)
+        wortmarke = m.group(1)
+        self.assertIn('<svg class="pn-chevron"', wortmarke)
+        self.assertEqual(len(re.search(r'<polyline points="([^"]+)"', wortmarke).group(1).split()), 3)       # drei Punkte in Keilform
+        self.assertNotIn("&gt;", wortmarke)
+        self.assertNotRegex(re.sub(r"<[^>]+>", "", wortmarke), r"[>\u203a]")                                     # kein Textzeichen
+        with open(os.path.join(basis, "betreiber.css"), encoding="utf-8") as f:
+            css = f.read()
+        regel = css[css.index(".produktname .pn-chevron {"):]
+        regel = regel[:regel.index("}")]
+        self.assertIn("height: 0.53em", regel)
+        self.assertIn("var(--lime-300)", regel)
+        q = self.quelle()
+        for muster in ("edit-logo_breite", "logo_breite: document.getElementById('edit-logo_breite').value", "Logo-Größe im Newsletter"):
+            self.assertIn(muster, q, muster)
+
     def test_reiter_kacheln_und_anzeigenamen(self):
         """v0.9.5 (catrin #20744/#20746): Reiter Newsletter | Abonnenten | Versand | Einstellungen, Kacheln als Startseite der Einstellungen, grosse Anzeigenamen."""
         q = self.quelle()

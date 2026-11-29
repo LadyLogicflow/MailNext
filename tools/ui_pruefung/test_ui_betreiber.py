@@ -917,6 +917,16 @@ class TestFarben(MN):
         self.assertEqual(o["nachher"]["hex_text"], list(self.NEU.values()))
         self.assertTrue(o["nachher"]["aktiv"])
 
+    def test_logo_groesse_standard_gross_und_wird_gespeichert(self):
+        """0.9.6 (catrin #20772): Auswahl 'Logo-Groesse im Newsletter' unter Einstellungen > Allgemein, Standard gross, PUT schickt logo_breite."""
+        import mandanten
+        m = self.mandant("hilo", "HILO e. V.")
+        o = self.node(szenario="farben", mandant_name="HILO e. V.", neu={"logo_breite": "klein"})
+        self.assertTrue(o["ok"], o)
+        self.assertEqual(o["put_farben"]["logo_breite"], "klein")
+        self.assertEqual(mandanten.lesen(m["id"])["design"]["logo_breite"], "klein")
+        self.assertIn("Logo-Größe im Newsletter", o["vorher"]["beschriftungen"])
+
     def test_inaktiver_mandant_zeigt_den_haken_aus_und_aktiver_an(self):
         m = self.mandant("hilo", "HILO e. V.")
         import mandanten

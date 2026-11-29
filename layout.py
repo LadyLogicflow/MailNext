@@ -246,6 +246,23 @@ def logo_adresse(mandant: dict) -> str | None:
     return adresse or None
 
 
+def _logo_img(mandant: dict, logo: str) -> str:
+    """Logo im Kopf (0.9.6, catrin #20772): groß und zentriert, Höchstbreite nach ``logo_breite`` (klein 200, mittel 400, gross 600 px; Standard gross), nie über die
+    Kartenbreite und nie über die Originalgröße hinaus. Bei einem hochgeladenen Bild steht die Breite als width-Attribut (Outlook), bei einer fremden Adresse gilt width:auto."""
+    d = mandant["design"]
+    stufe = mailer.mandanten.LOGO_BREITEN.get(d.get("logo_breite") or "gross", mailer.mandanten.LOGO_BREITEN["gross"])
+    breite = None
+    if d.get("logo_bild_id"):
+        info = bilder.lesen(mandant, d["logo_bild_id"])
+        if info and info.get("breite"):
+            breite = min(int(info["breite"]), stufe)
+    alt, src = html.escape(mandant["name"], quote=True), html.escape(logo, quote=True)
+    if breite:
+        return ('<img src="%s" alt="%s" class="kopf-logo" width="%d" border="0" style="display:block;margin:0 auto;border:0;outline:none;width:100%%;max-width:%dpx;height:auto"'
+                '>' % (src, alt, breite, breite))
+    return '<img src="%s" alt="%s" class="kopf-logo" border="0" style="display:block;margin:0 auto;border:0;outline:none;width:auto;max-width:%dpx;height:auto">' % (src, alt, stufe)
+
+
 def kopf_html(mandant: dict, balken_text: str | None = None, balken_url: str | None = None, text_farbe: str | None = None) -> str:
     """Kopf aller MailNext-Mails (catrin #19144): Zeile 1 das Logo, zentriert auf dem weißen Kartengrund (kein Hintergrund um das Logo), Zeile 2 der Balken
     in Balken- bzw. Primärfarbe UNTER dem Logo. Ohne Logo steht nur der Balken; fehlt dann auch der Balkentext, trägt er den Namen des Mandanten, damit der
@@ -255,9 +272,8 @@ def kopf_html(mandant: dict, balken_text: str | None = None, balken_url: str | N
     logo = logo_adresse(mandant)
     zeilen = ""
     if logo:
-        zeilen += ('<tr><td align="center" class="kopf-logo-zeile" style="padding:20px 24px 14px;text-align:center">'
-                   '<img src="%s" alt="%s" class="kopf-logo" style="display:inline-block;max-height:48px;max-width:240px;border:0"></td></tr>'
-                   % (html.escape(logo, quote=True), html.escape(mandant["name"], quote=True)))
+        zeilen += ('<tr><td align="center" class="kopf-logo-zeile" style="padding:20px 24px 14px;text-align:center">%s</td></tr>'
+                   % _logo_img(mandant, logo))
     text = balken_text
     klasse = "balken"
     if not text and not logo:                                    # Ersatz-Kopf (Name des Mandanten), kein Balken im Sinne des Entwurfs
@@ -412,7 +428,7 @@ def html_rendern(mandant: dict, betreff: str, blocks: dict, einstellungen_url: s
     return ('<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>%s</title>'
             '<style>'
-            '@media only screen and (max-width:480px){.sp{display:block!important;width:100%%!important;padding:0 0 12px!important}.kopf-logo{max-width:200px!important}}'
+            '@media only screen and (max-width:480px){.sp{display:block!important;width:100%%!important;padding:0 0 12px!important}.kopf-logo{max-width:100%%!important}}'
             '@media (prefers-color-scheme:dark){.karte{background:#1e232a!important}.aussen{background:#12161b!important}.txt{color:#e6e8eb!important}'
             '.txt a{color:#9ec5ff!important}.unterschrift{color:#aab2bd!important}}'
             '</style></head>'

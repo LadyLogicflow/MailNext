@@ -70,6 +70,15 @@ def layout_entwurf_anlegen(m):
     Image.new("RGB", (800, 600), (30, 74, 138)).save(puffer, "JPEG")
     import mailer
     mock.patch.object(mailer, "_basis", return_value="http://127.0.0.1:%d" % PORT).start()      # nur fuer diese Fotos: Bilder und Ansicht vom lokalen Testserver
+    logo = Image.new("RGB", (1200, 240), (255, 255, 255))                                       # breites Beispiel-Logo (Navy-Balken mit Lime-Streifen)
+    from PIL import ImageDraw
+    zeichner = ImageDraw.Draw(logo)
+    zeichner.rectangle([0, 60, 1200, 180], fill=(11, 37, 69))
+    zeichner.rectangle([0, 180, 1200, 196], fill=(163, 230, 53))
+    logo_puffer = io.BytesIO()
+    logo.save(logo_puffer, "PNG")
+    logo_bild = bilder.speichern(mandanten.lesen(m["id"]), logo_puffer.getvalue(), "Beispiel-Logo")
+    mandanten.aendern(m["id"], design={"logo_bild_id": logo_bild["id"]})
     m = mandanten.lesen(m["id"])
     bild = bilder.speichern(m, puffer.getvalue(), "Beispielbild")
     absatz = "<p>Liebe Leserinnen und Leser, hier stehen die Neuigkeiten des Monats. Der Text steht links und nimmt den groesseren Teil der Breite ein, damit er gut lesbar bleibt.</p>"
@@ -126,6 +135,11 @@ def main(ziel, praefix=""):
         s.locator(".kachel", has_text="Rollen").first.click()
         s.wait_for_timeout(700)
         foto(s, "02c-einstellungen-rollen")
+        s.locator("#main").get_by_role("button", name="Einstellungen", exact=True).first.click()
+        s.wait_for_timeout(500)
+        s.locator(".kachel", has_text="Allgemein").first.click()
+        s.wait_for_timeout(700)
+        foto(s, "02d-einstellungen-allgemein")
         s.get_by_role("button", name="Newsletter").first.click()
         s.wait_for_timeout(900)
         foto(s, "03-newsletter-leer")

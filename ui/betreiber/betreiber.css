@@ -108,20 +108,22 @@ header {
     letter-spacing: 0;
     color: #fff;
     display: flex;
-    align-items: center;
+    align-items: baseline;
 }
 
 .produktname .pn-next {
     color: var(--lime-300);
 }
 
+/* Chevron nach Stylebook v1.1 (Signature Element): eigenes grafisches Element (SVG-Polyline mit drei Punkten), Hoehe = x-Hoehe des "t" der Wortmarke
+   (Archivo Black: 0,53 em) einschliesslich Strichstaerke, sitzt auf der Grundlinie neben dem "t"; Strichstaerke 0,2 der Hoehe wie im Logo */
 .produktname .pn-chevron {
-    width: 0.55em;
-    height: 0.95em;
+    width: 0.36em;
+    height: 0.53em;
     margin-left: 0.04em;
     fill: none;
     stroke: var(--lime-300);
-    stroke-width: 3.6;
+    stroke-width: 11.3;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
