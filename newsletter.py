@@ -160,7 +160,7 @@ def _warnungen(mandant: dict, blocks: dict) -> list:
     d = mandant["design"]
     w = []
     if not d.get("logo_bild_id") and not d.get("logo_url"):
-        w.append("Es ist kein Logo hinterlegt, im Kopf steht nur der Name des Mandanten.")
+        w.append("Es ist kein Logo hinterlegt, im Kopf steht nur der Name der Firma.")
     if not d.get("firmenangaben") or not d.get("impressum_url"):
         w.append("Die Fußzeile hat keine vollständigen Firmenangaben oder kein Impressum (Pflichtangaben).")
     if not mailer._basis(mandant).startswith("https://"):
@@ -476,7 +476,7 @@ def testmail(mandant: dict, entwurf_id: int, an=None, betreiber_email=None) -> d
             ergebnisse.append({"adresse": adresse, "ergebnis": "fehler", "grund": grund})
     ok = sum(1 for e in ergebnisse if e["ergebnis"] != "fehler")
     if ok == 0:
-        raise Fehler("versand_nicht_moeglich", "Die Testmail konnte nicht gesendet werden (%s). Versandmodus und Konto des Mandanten prüfen." % erster_grund, 409)
+        raise Fehler("versand_nicht_moeglich", "Die Testmail konnte nicht gesendet werden (%s). Versandmodus und Konto der Firma prüfen." % erster_grund, 409)
     with db.verbindung() as c:
         c.execute("UPDATE entwurf SET testmail_hash=?, testmail_am=? WHERE id=? AND mandant_id=?", (z["content_hash"], _iso(_jetzt()), z["id"], mandant["id"]))
     antwort = {"status": "gesendet" if ok == len(ergebnisse) else "teilweise", "content_hash": z["content_hash"], "gesendet": ok, "fehler": len(ergebnisse) - ok,
@@ -547,7 +547,7 @@ def freigeben(mandant: dict, entwurf_id: int, content_hash, bestaetigt, betreibe
     if z["status"] != "entwurf":
         raise Fehler("bereits_freigegeben", "Der Entwurf ist schon freigegeben")
     if z["ziel"] == "abonnenten" and not echtversand_freigegeben(mandant["id"]):
-        raise Fehler("echtversand_gesperrt", "Der Echtversand ist für diesen Mandanten noch nicht freigegeben")
+        raise Fehler("echtversand_gesperrt", "Der Echtversand ist für diese Firma noch nicht freigegeben")
     if z["ziel"] == "abonnenten":
         fehlend = pflichtangaben_fehlend(mandant)
         if fehlend:

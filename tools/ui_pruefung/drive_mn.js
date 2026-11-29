@@ -29,6 +29,13 @@ async function main() {
     if (!b) throw new Error('Knopf nicht gefunden: ' + text);
     b.click(); await sleep(arg.warte || 700);
   };
+  // 0.9.5: Einstellungen sind eine Kachel-Startseite; Import steht unter Abonnenten, Bilder und KI unter Einstellungen
+  const kachel = async (titel) => {
+    const b = [...doc.querySelectorAll('.kachel')].find(x => x.querySelector('strong').textContent === titel);
+    if (!b) throw new Error('Kachel nicht gefunden: ' + titel);
+    b.click(); await sleep(arg.warte || 700);
+  };
+  const zuEinst = async (titel) => { await klick('Einstellungen', doc.getElementById('main')); await kachel(titel); };
   const out = {};
   await sleep(1200);
   out.nav = [...doc.querySelectorAll('#nav button')].map(b => b.textContent);
@@ -37,6 +44,7 @@ async function main() {
   const toastText = () => doc.getElementById('toast').textContent;
   const sichtbarFehler = () => [...doc.querySelectorAll('.error:not(.hidden),.field-error:not(.hidden)')].map(e => e.textContent);
   if (arg.szenario === 'farben') {
+    await zuEinst('Farben');
     const ids = ['farbe_primaer', 'farbe_akzent', 'farbe_hintergrund', 'farbe_text'];
     const lies = () => ({
       typen: ids.map(f => doc.getElementById('edit-' + f).type),
@@ -60,6 +68,7 @@ async function main() {
     out.put_farben = (requests.slice(vor).find(r => r.m === 'PUT') || {body: {design: {}}}).body.design;
     out.toast = toastText();
     await klick(arg.mandant_name);
+    await zuEinst('Farben');
     out.nachher = lies();
   }
   if (arg.szenario === 'abonnenten') {
@@ -86,6 +95,7 @@ async function main() {
     }
   }
   if (arg.szenario === 'import') {
+    await klick('Abonnenten');
     await klick('Import');
     const datei = doc.getElementById('import-file');
     const fake = {name: 'export.csv', size: arg.csv.length, text: async () => arg.csv};
@@ -129,7 +139,7 @@ async function main() {
     }
   }
   if (arg.szenario === 'ki_tab') {
-    await klick('KI');
+    await zuEinst('KI');
     await sleep(500);
     out.seite = doc.getElementById('main').textContent.replace(/\s+/g, ' ').trim();
     const cb = doc.getElementById('ki-aktiv');
@@ -286,7 +296,7 @@ async function main() {
     }
   }
   if (arg.szenario === 'bilder') {
-    await klick('Bilder');
+    await zuEinst('Bilder');
     await sleep(900);
     const sicht = (vor) => ({
       fehler: doc.getElementById('bild-upload-error') && !doc.getElementById('bild-upload-error').classList.contains('hidden') ? doc.getElementById('bild-upload-error').textContent : null,
@@ -327,7 +337,7 @@ async function main() {
     }
     let mandantSicht;
     if (arg.mandant_speichern || arg.check_mandant) {
-      await klick('Einstellungen', doc.getElementById('main'));          // Tab 'details' (der Mandant ist durch den gemeinsamen Vorspann schon geöffnet)
+      await zuEinst('Allgemein');          // Einstellungen (alle Felder liegen im selben Formular; der Mandant ist durch den gemeinsamen Vorspann schon geöffnet)
       await sleep(600);
       mandantSicht = () => ({
         logo_optionen: doc.getElementById('edit-logo_bild_id') ? [...doc.getElementById('edit-logo_bild_id').options].map(o => ({value: o.value, text: o.textContent})) : null,
@@ -456,14 +466,43 @@ async function main() {
       out.schritte.push({op, requests: neu.map(r => `${r.m} ${r.p} ${r.s}`), bodies: neu.filter(r => r.body).map(r => ({m: r.m, p: r.p, s: r.s, body: r.body})), zustand: sicht()});
     }
   }
+  if (arg.szenario === 'firmenbegriff') {
+    // 0.9.5: sichtbare Begriffe "Firma/Firmen" statt "Mandant/Mandanten" (Liste, Neue Firma, Brotkrumen)
+    const sichtbarerText = () => doc.getElementById('main').textContent;
+    await klick('Firmen', doc.getElementById('nav'));          // der gemeinsame Vorspann hat die Firma schon geoeffnet: zurueck zur Liste
+    out.liste = {titel: doc.querySelector('#main h2') ? doc.querySelector('#main h2').textContent : null, text: sichtbarerText()};
+    await klick('Neue Firma', doc.getElementById('nav'));
+    out.anlegen = {titel: doc.querySelector('#main h2') ? doc.querySelector('#main h2').textContent : null, knopf: [...doc.querySelectorAll('#main button[type=submit]')].map(b => b.textContent.trim()), text: sichtbarerText()};
+    await klick('Firmen', doc.getElementById('nav'));
+    await klick(arg.mandant_name);
+    out.krumen = doc.querySelector('.brotkrumen') ? doc.querySelector('.brotkrumen').textContent : null;
+    out.seite = doc.body.textContent;
+  }
+  if (arg.szenario === 'navigation095') {
+    const krumen = () => doc.querySelector('.brotkrumen').textContent.replace(/\u203A/g, '>');
+    const reiter = () => [...doc.querySelectorAll('.reiter-btn')].map(b => b.textContent + (b.classList.contains('aktiv') ? '*' : ''));
+    out.start = {krumen: krumen(), reiter: reiter(), unter: [...doc.querySelectorAll('.unter-reiter-btn')].length};
+    await klick('Einstellungen', doc.getElementById('main'));
+    out.kacheln = {krumen: krumen(), reiter: reiter(), titel: [...doc.querySelectorAll('.kachel strong')].map(e => e.textContent), formular: !!doc.getElementById('details-form')};
+    await kachel('Farben');
+    out.farben = {krumen: krumen(), reiter: reiter(), sichtbar: [...doc.querySelectorAll('.einst-abschnitt')].filter(d => !d.classList.contains('hidden')).map(d => d.id)};
+    await klick('Einstellungen', doc.querySelector('.brotkrumen'));
+    await kachel('Bilder');
+    out.bilder = {krumen: krumen(), reiter: reiter()};
+    await klick('Abonnenten', doc.getElementById('main'));
+    out.abo = {krumen: krumen(), reiter: reiter(), unter: [...doc.querySelectorAll('.unter-reiter-btn')].map(b => b.textContent + (b.classList.contains('aktiv') ? '*' : '')), rahmen: !!doc.querySelector('.tabelle-scroll table')};
+    await klick('Import', doc.querySelector('.unter-reiter'));
+    out.import = {krumen: krumen(), reiter: reiter(), unter: [...doc.querySelectorAll('.unter-reiter-btn')].map(b => b.textContent + (b.classList.contains('aktiv') ? '*' : ''))};
+  }
   if (arg.szenario === 'chips') {
+    await zuEinst('Rollen & Interessen');
     // 0.9.3: Rollen/Interessen als Chips, CORS im Expertenbereich (Tab Einstellungen ist beim Oeffnen des Mandanten aktiv)
     const sicht = (vor) => ({
       rollen: [...doc.querySelectorAll('#edit-rollen .chip')].map(c => c.firstChild.textContent + '|' + c.querySelector('small').textContent),
       interessen: [...doc.querySelectorAll('#edit-interessen .chip')].map(c => c.firstChild.textContent + '|' + c.querySelector('small').textContent),
       fehler: sichtbarFehler(),
       roh_json: !!doc.querySelector('#edit-rollen textarea, #edit-interessen textarea'),
-      experten_sichtbar: doc.getElementById('experten-bereich') ? !doc.getElementById('experten-bereich').classList.contains('hidden') : null,
+      experten_sichtbar: doc.getElementById('abschnitt-experten') ? !doc.getElementById('abschnitt-experten').classList.contains('hidden') : null,
       cors_wert: doc.getElementById('edit-cors_ursprunge') ? doc.getElementById('edit-cors_ursprunge').value : null,
       put: (requests.slice(vor).find(r => r.m === 'PUT') || {body: null}).body,
       toast: toastText(),
@@ -477,7 +516,7 @@ async function main() {
       if (op.op === 'plus') { doc.querySelector('#edit-' + op.liste + ' .chip-neu button').click(); await sleep(200); }
       if (op.op === 'enter') { f(op.id).dispatchEvent(new win.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); await sleep(200); }
       if (op.op === 'entfernen') { doc.querySelector('#edit-' + op.liste + ' .chip button').click(); await sleep(200); }
-      if (op.op === 'experten') { f('edit-experten').checked = op.an; f('edit-experten').dispatchEvent(new win.Event('change', {bubbles: true})); await sleep(100); }
+      if (op.op === 'experten') { await klick('Einstellungen', doc.querySelector('.brotkrumen')); await kachel('Expertenbereich'); }
       if (op.op === 'speichern') { f('details-form').dispatchEvent(new win.Event('submit', {bubbles: true, cancelable: true})); await sleep(1200); }
       out.schritte.push({op, zustand: sicht(vor)});
     }

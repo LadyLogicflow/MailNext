@@ -157,15 +157,33 @@ function berlinAnzeige(isoUtc) {
     return new Date(isoUtc).toLocaleString('de-DE', {timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short'}) + ' Uhr';
 }
 
+// Darstellung der Rohwerte des Backends (0.9.5, catrin #20746): gross geschrieben; die gespeicherten Werte bleiben unveraendert
+const ANZEIGE = {
+    abonnenten: 'Abonnenten', testliste: 'Testliste',
+    entwurf: 'Entwurf', freigegeben: 'Freigegeben', sendet: 'Sendet', fertig: 'Fertig', gestoppt: 'Gestoppt', versendet: 'Versendet', stop: 'Gestoppt',
+};
+
+function anzeige(wert) {
+    if (typeof wert !== 'string' || !wert) return wert;
+    return ANZEIGE[wert] || wert.charAt(0).toUpperCase() + wert.slice(1);
+}
+
+// Anzeigetext zu einem gespeicherten Wert einer Rolle/eines Interesses ([{wert, label}] der Firma); unbekannte Werte bleiben sichtbar
+function bezeichnung(liste, wert) {
+    if (!wert) return wert;
+    const eintrag = (liste || []).find(e => e.wert === wert);
+    return eintrag ? eintrag.label : wert;
+}
+
 function zielKurzform(e) {
-    if (e.ziel !== 'abonnenten') return e.ziel;
+    if (e.ziel !== 'abonnenten') return anzeige(e.ziel);
     const seg = e.segment || {};
     const teile = [];
     if (Array.isArray(seg.rollen) && seg.rollen.length) teile.push('Rolle ' + seg.rollen.join(', '));
     if (Array.isArray(seg.interessen) && seg.interessen.length) teile.push('Interesse ' + seg.interessen.join(', '));
     if (Array.isArray(seg.tags) && seg.tags.length) teile.push('Tag ' + seg.tags.join(', ') + ' (' + (TAGS_MODUS_TEXT[seg.tags_modus || 'oder'] || seg.tags_modus) + ')');
     else if (seg.tags_modus === 'ohne_tags') teile.push('ohne jeden Tag');
-    return teile.length ? 'abonnenten: ' + teile.join(', ') : 'abonnenten (alle)';
+    return teile.length ? 'Abonnenten: ' + teile.join(', ') : 'Abonnenten (alle)';
 }
 
 // Tatsächliche Empfängerzahl eines noch nicht freigegebenen Entwurfs, nachgeladen (die Liste erscheint sofort); ohne Zahl bleibt die Kurzform stehen.
@@ -244,8 +262,8 @@ function renderNav() {
     nav.innerHTML = '';
 
     const buttons = [
-        { id: 'liste', label: 'Mandanten' },
-        { id: 'anlegen', label: 'Neuer Mandant' },
+        { id: 'liste', label: 'Firmen' },
+        { id: 'anlegen', label: 'Neue Firma' },
         { id: 'einstellungen', label: 'Einstellungen' }
     ];
 
@@ -275,13 +293,13 @@ function renderMandantenListe() {
     card.className = 'card';
 
     const title = document.createElement('h2');
-    title.textContent = 'Mandanten';
+    title.textContent = 'Firmen';
     card.appendChild(title);
 
     if (state.mandanten.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'loading';
-        empty.textContent = 'Noch keine Mandanten vorhanden. Legen Sie den ersten an.';
+        empty.textContent = 'Noch keine Firmen vorhanden. Legen Sie die erste an.';
         card.appendChild(empty);
         main.innerHTML = '';
         main.appendChild(card);
@@ -348,7 +366,7 @@ function renderMandantAnlegen() {
     card.className = 'card';
 
     const title = document.createElement('h2');
-    title.textContent = 'Neuen Mandanten anlegen';
+    title.textContent = 'Neue Firma anlegen';
     card.appendChild(title);
 
     const errorDiv = document.createElement('div');
@@ -402,7 +420,7 @@ function renderMandantAnlegen() {
     const submitBtn = document.createElement('button');
     submitBtn.type = 'submit';
     submitBtn.className = 'btn btn-primary';
-    submitBtn.textContent = 'Mandant anlegen';
+    submitBtn.textContent = 'Firma anlegen';
     actions.appendChild(submitBtn);
 
     const cancelBtn = document.createElement('button');
@@ -438,7 +456,7 @@ function renderMandantAnlegen() {
                 body: JSON.stringify({ slug, name })
             });
 
-            showToast('Mandant erfolgreich angelegt', 'success');
+            showToast('Firma erfolgreich angelegt', 'success');
             await loadMandanten();
             showView('liste');
         } catch (err) {
@@ -446,7 +464,7 @@ function renderMandantAnlegen() {
             errorDiv.className = 'error';
         } finally {
             submitBtn.disabled = false;
-            submitBtn.textContent = 'Mandant anlegen';
+            submitBtn.textContent = 'Firma anlegen';
         }
     });
 
@@ -457,7 +475,7 @@ function renderMandantAnlegen() {
 }
 
 // Mandant Details + Design (Schritt 2 - Basis-Version)
-async function showMandantDetails(mandantId, tab = 'details') {
+async function showMandantDetails(mandantId, tab = 'newsletter') {
     try {
         const m = await apiCall(`/mandanten/${mandantId}`);
         state.currentMandant = m;
@@ -474,53 +492,143 @@ async function showMandantDetails(mandantId, tab = 'details') {
             renderBilder(m);
         } else if (tab === 'ki') {
             renderMandantKI(m);
+        } else if (tab.startsWith('details:')) {
+            renderMandantDetails(m, tab.slice('details:'.length));
         } else {
-            renderMandantDetails(m);
+            renderEinstellungenKacheln(m);
         }
     } catch (err) {
         showToast(err.message, 'error');
     }
 }
 
+// Ordnung der Reiter (0.9.5, catrin #20744): Newsletter | Abonnenten (mit Import) | Versand | Einstellungen (mit Bilder, KI und den Einstellungsseiten)
+const EINSTELLUNGEN_KACHELN = [
+    {id: 'allgemein', titel: 'Allgemein', text: 'Name, Aktiv, Schrift, Logo'},
+    {id: 'farben', titel: 'Farben', text: 'Primär, Akzent, Hintergrund, Text, Balken'},
+    {id: 'absender', titel: 'Absender', text: 'Name, E-Mail, Betreff der Bestätigung, Firmenangaben'},
+    {id: 'links', titel: 'Links', text: 'Logo-URL, Impressum, Datenschutz, Basis-URL'},
+    {id: 'einwilligung', titel: 'Einwilligungstext', text: 'Version und Text der Einwilligung'},
+    {id: 'bilder', titel: 'Bilder', text: 'Bilder hochladen und verwalten', tab: 'bilder'},
+    {id: 'ki', titel: 'KI', text: 'KI-Textverbesserung ein- und ausschalten', tab: 'ki'},
+    {id: 'rollen', titel: 'Rollen & Interessen', text: 'Auswahl für Anmeldung und Zielgruppen'},
+    {id: 'experten', titel: 'Expertenbereich', text: 'Nur für Fortgeschrittene (CORS)', still: true},
+];
+
+function reiterGruppe(tab) {
+    if (tab === 'abonnenten' || tab === 'import') return 'abonnenten';
+    if (tab === 'newsletter' || tab === 'versand') return tab;
+    return 'details';
+}
+
 function renderTabs(m, card) {
-    // Wo bin ich? Mandantenliste > Name des Mandanten (vor der Ueberschrift der Karte)
+    // Wo bin ich? Firmen > Name der Firma [> Einstellungen > Seite] (vor der Ueberschrift der Karte)
     const krumen = document.createElement('nav');
     krumen.className = 'brotkrumen';
     krumen.setAttribute('aria-label', 'Pfad');
-    const zurListe = document.createElement('button');
-    zurListe.type = 'button';
-    zurListe.textContent = 'Mandanten';
-    zurListe.addEventListener('click', () => showView('liste'));
-    const trenner = document.createElement('span');
-    trenner.className = 'trenner';
-    trenner.textContent = '\u203A';
-    trenner.setAttribute('aria-hidden', 'true');
-    const aktuell = document.createElement('span');
-    aktuell.className = 'aktuell';
-    aktuell.textContent = m.name;
-    aktuell.setAttribute('aria-current', 'page');
-    krumen.appendChild(zurListe);
-    krumen.appendChild(trenner);
-    krumen.appendChild(aktuell);
+    const stufen = [{text: 'Firmen', los: () => showView('liste')}, {text: m.name}];
+    const tab = state.currentTab || 'newsletter';
+    const kachelTitel = (id) => (EINSTELLUNGEN_KACHELN.find(k => k.id === id) || {titel: id}).titel;
+    if (tab === 'details' || tab.startsWith('details:') || tab === 'bilder' || tab === 'ki') {
+        stufen.push({text: 'Einstellungen', los: () => showMandantDetails(m.id, 'details')});
+        if (tab.startsWith('details:')) stufen.push({text: kachelTitel(tab.slice('details:'.length))});
+        else if (tab === 'bilder' || tab === 'ki') stufen.push({text: kachelTitel(tab)});
+    } else if (tab === 'import') {
+        stufen.push({text: 'Abonnenten', los: () => showMandantDetails(m.id, 'abonnenten')});
+        stufen.push({text: 'Import'});
+    }
+    if (stufen.length > 2) stufen[1].los = () => showMandantDetails(m.id, 'newsletter');          // der Firmenname fuehrt zur ersten Seite der Firma
+    stufen.forEach((st, i) => {
+        if (i > 0) {
+            const trenner = document.createElement('span');
+            trenner.className = 'trenner';
+            trenner.textContent = '\u203A';
+            trenner.setAttribute('aria-hidden', 'true');
+            krumen.appendChild(trenner);
+        }
+        const letzte = i === stufen.length - 1;
+        if (st.los && !letzte) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = st.text;
+            b.addEventListener('click', st.los);
+            krumen.appendChild(b);
+        } else {
+            const a = document.createElement('span');
+            a.className = letzte ? 'aktuell' : 'krume';
+            a.textContent = st.text;
+            if (letzte) a.setAttribute('aria-current', 'page');
+            krumen.appendChild(a);
+        }
+    });
     card.insertBefore(krumen, card.firstChild);
 
-    // Reihenfolge nach dem Arbeitsablauf: Einstellungen, dann Adressen (Abonnenten, Import, Bilder), dann Newsletter schreiben und Versand
+    const gruppe = reiterGruppe(tab);
     const tabsNav = document.createElement('div');
     tabsNav.className = 'reiter';
-    const tabs = [{id: 'details', label: 'Einstellungen'}, {id: 'abonnenten', label: 'Abonnenten'}, {id: 'import', label: 'Import'}, {id: 'bilder', label: 'Bilder'}, {id: 'newsletter', label: 'Newsletter'}, {id: 'versand', label: 'Versand'}, {id: 'ki', label: 'KI'}];
-    tabs.forEach(tab => {
+    const tabs = [{id: 'newsletter', label: 'Newsletter'}, {id: 'abonnenten', label: 'Abonnenten'}, {id: 'versand', label: 'Versand'}, {id: 'details', label: 'Einstellungen'}];
+    tabs.forEach(t => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = tab.label;
-        btn.className = 'reiter-btn' + (state.currentTab === tab.id ? ' aktiv' : '');
-        if (state.currentTab === tab.id) btn.setAttribute('aria-current', 'page');
-        btn.addEventListener('click', () => showMandantDetails(m.id, tab.id));
+        btn.textContent = t.label;
+        btn.className = 'reiter-btn' + (gruppe === t.id ? ' aktiv' : '');
+        if (gruppe === t.id) btn.setAttribute('aria-current', 'page');
+        btn.addEventListener('click', () => showMandantDetails(m.id, t.id));
         tabsNav.appendChild(btn);
     });
     card.appendChild(tabsNav);
+
+    if (gruppe === 'abonnenten') {                               // Import ist ein Unterpunkt von Abonnenten
+        const unter = document.createElement('div');
+        unter.className = 'unter-reiter';
+        [{id: 'abonnenten', label: 'Liste'}, {id: 'import', label: 'Import'}].forEach(t => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = t.label;
+            btn.className = 'unter-reiter-btn' + (tab === t.id ? ' aktiv' : '');
+            if (tab === t.id) btn.setAttribute('aria-current', 'page');
+            btn.addEventListener('click', () => showMandantDetails(m.id, t.id));
+            unter.appendChild(btn);
+        });
+        card.appendChild(unter);
+    }
 }
 
-function renderMandantDetails(m) {
+// Startseite der Einstellungen: eine Kachel je Bereich (0.9.5, catrin #20744)
+function renderEinstellungenKacheln(m) {
+    const main = document.getElementById('main');
+    const card = document.createElement('div');
+    card.className = 'card';
+    const title = document.createElement('h2');
+    title.textContent = m.name;
+    card.appendChild(title);
+    renderTabs(m, card);
+    const h = document.createElement('h3');
+    h.textContent = 'Einstellungen';
+    card.appendChild(h);
+    const raster = document.createElement('div');
+    raster.className = 'kacheln';
+    EINSTELLUNGEN_KACHELN.forEach(k => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'kachel' + (k.still ? ' kachel-still' : '');
+        b.dataset.kachel = k.id;
+        const t = document.createElement('strong');
+        t.textContent = k.titel;
+        const d = document.createElement('span');
+        d.textContent = k.text;
+        b.appendChild(t);
+        b.appendChild(d);
+        b.addEventListener('click', () => showMandantDetails(m.id, k.tab || 'details:' + k.id));
+        raster.appendChild(b);
+    });
+    card.appendChild(raster);
+    main.innerHTML = '';
+    main.appendChild(card);
+}
+
+// Eine Einstellungsseite (0.9.5): das Formular enthaelt alle Felder, gezeigt wird nur der gewaehlte Abschnitt; gespeichert wird immer der ganze Stand
+function renderMandantDetails(m, abschnitt = 'allgemein') {
     const main = document.getElementById('main');
     const card = document.createElement('div');
     card.className = 'card';
@@ -538,7 +646,23 @@ function renderMandantDetails(m) {
 
     const form = document.createElement('form');
     form.id = 'details-form';
-    form.className = 'form-spalten';                     // zwei Spalten ab Desktop-Breite (catrin #20700), eine auf dem Telefon
+    form.className = 'einstellungen-form';
+    const ABSCHNITTE = {allgemein: 'Allgemein', farben: null, absender: 'Absender', links: 'Links', einwilligung: null, rollen: null, experten: 'Expertenbereich'};
+    if (!(abschnitt in ABSCHNITTE)) abschnitt = 'allgemein';
+    const teile = {};
+    Object.keys(ABSCHNITTE).forEach(k => {
+        const d = document.createElement('div');
+        d.className = 'form-spalten einst-abschnitt';             // zwei Spalten ab Desktop-Breite (catrin #20700), eine auf dem Telefon
+        d.id = 'abschnitt-' + k;
+        if (k !== abschnitt) d.classList.add('hidden');
+        if (ABSCHNITTE[k]) {
+            const h = document.createElement('h3');
+            h.textContent = ABSCHNITTE[k];
+            d.appendChild(h);
+        }
+        teile[k] = d;
+        form.appendChild(d);
+    });
 
     // Name
     const nameGroup = document.createElement('div');
@@ -552,7 +676,7 @@ function renderMandantDetails(m) {
     nameInput.value = m.name;
     nameInput.maxLength = 100;
     nameGroup.appendChild(nameInput);
-    form.appendChild(nameGroup);
+    teile.allgemein.appendChild(nameGroup);
 
     // Aktiv
     const aktivGroup = document.createElement('div');
@@ -565,7 +689,7 @@ function renderMandantDetails(m) {
     aktivLabel.appendChild(aktivCheckbox);
     aktivLabel.appendChild(document.createTextNode('Aktiv'));
     aktivGroup.appendChild(aktivLabel);
-    form.appendChild(aktivGroup);
+    teile.allgemein.appendChild(aktivGroup);
 
     // Farben (Basis)
     const farbGroup = document.createElement('div');
@@ -662,7 +786,7 @@ function renderMandantDetails(m) {
     });
 
     farbGroup.appendChild(balkenFarbeGroup);
-    form.appendChild(farbGroup);
+    teile.farben.appendChild(farbGroup);
 
     // Logo aus Bildern (Newsletter-Layout)
     const logoGroup = document.createElement('div');
@@ -679,10 +803,10 @@ function renderMandantDetails(m) {
     logoSelect.disabled = true;
     logoGroup.appendChild(logoSelect);
     const logoHint = document.createElement('small');
-    logoHint.textContent = 'Bilder erst im Tab "Bilder" hochladen';
+    logoHint.textContent = 'Bilder zuerst unter Einstellungen › Bilder hochladen';
     logoHint.style.color = 'var(--ink-soft)';
     logoGroup.appendChild(logoHint);
-    form.appendChild(logoGroup);
+    teile.allgemein.appendChild(logoGroup);
 
     // Bilder für Logo-Auswahl laden
     (async () => {
@@ -719,21 +843,17 @@ function renderMandantDetails(m) {
         schriftSelect.appendChild(opt);
     });
     schriftGroup.appendChild(schriftSelect);
-    form.appendChild(schriftGroup);
+    teile.allgemein.appendChild(schriftGroup);
 
-    // URLs und Texte
-    const texteTitle = document.createElement('h3');
-    texteTitle.textContent = 'Absender & Links';
-    form.appendChild(texteTitle);
-
+    // Absender und Links
     [
-        {id: 'absender_name', label: 'Absender-Name', type: 'text', max: 100},
-        {id: 'absender_adresse', label: 'Absender-E-Mail', type: 'email', max: 254},
-        {id: 'impressum_url', label: 'Impressum-URL', type: 'url'},
-        {id: 'datenschutz_url', label: 'Datenschutz-URL', type: 'url'},
-        {id: 'logo_url', label: 'Logo-URL', type: 'url'},
-        {id: 'basis_url', label: 'Basis-URL', type: 'url'},
-        {id: 'betreff_bestaetigung', label: 'Betreff Bestätigung', type: 'text', max: 150}
+        {id: 'absender_name', label: 'Absender-Name', type: 'text', max: 100, ziel: 'absender'},
+        {id: 'absender_adresse', label: 'Absender-E-Mail', type: 'email', max: 254, ziel: 'absender'},
+        {id: 'impressum_url', label: 'Impressum-URL', type: 'url', ziel: 'links'},
+        {id: 'datenschutz_url', label: 'Datenschutz-URL', type: 'url', ziel: 'links'},
+        {id: 'logo_url', label: 'Logo-URL', type: 'url', ziel: 'links'},
+        {id: 'basis_url', label: 'Basis-URL', type: 'url', ziel: 'links'},
+        {id: 'betreff_bestaetigung', label: 'Betreff Bestätigung', type: 'text', max: 150, ziel: 'absender'}
     ].forEach(feld => {
         const g = document.createElement('div');
         g.className = 'form-group';
@@ -746,7 +866,7 @@ function renderMandantDetails(m) {
         i.value = m.design[feld.id] || '';
         if (feld.max) i.maxLength = feld.max;
         g.appendChild(i);
-        form.appendChild(g);
+        teile[feld.ziel].appendChild(g);
     });
 
     // Firmenangaben (textarea)
@@ -761,21 +881,21 @@ function renderMandantDetails(m) {
     firmaText.maxLength = 1000;
     firmaText.rows = 3;
     firmaGroup.appendChild(firmaText);
-    form.appendChild(firmaGroup);
+    teile.absender.appendChild(firmaGroup);
 
     // Rollen und Interessen als Chips (0.9.3, catrin #20721); CORS nur im Expertenbereich am Formularende
     const listenTitle = document.createElement('h3');
     listenTitle.textContent = 'Rollen und Interessen';
-    form.appendChild(listenTitle);
+    teile.rollen.appendChild(listenTitle);
     const rollenChips = chipListe({id: 'rollen', titel: 'Rollen', einzahl: 'Rolle', start: m.design.rollen, beispielWert: 'mitglied', beispielLabel: 'Mitglied'});
     const interessenChips = chipListe({id: 'interessen', titel: 'Interessen', einzahl: 'Interesse', start: m.design.interessen, beispielWert: 'sortnext', beispielLabel: 'SortNext'});
-    form.appendChild(rollenChips.element);
-    form.appendChild(interessenChips.element);
+    teile.rollen.appendChild(rollenChips.element);
+    teile.rollen.appendChild(interessenChips.element);
 
     // Einwilligungstext
     const einwTitle = document.createElement('h3');
     einwTitle.textContent = 'Einwilligungstext';
-    form.appendChild(einwTitle);
+    teile.einwilligung.appendChild(einwTitle);
 
     // Bestehende Einwilligungen anzeigen
     if (m.einwilligungen && m.einwilligungen.length > 0) {
@@ -796,7 +916,7 @@ function renderMandantDetails(m) {
             einwUl.appendChild(li);
         });
         einwListe.appendChild(einwUl);
-        form.appendChild(einwListe);
+        teile.einwilligung.appendChild(einwListe);
     }
 
     const einwZeile = document.createElement('div');
@@ -831,7 +951,7 @@ function renderMandantDetails(m) {
     einwSmall.textContent = 'Nach Speichern wird SHA-256 angezeigt';
     einwTextGroup.appendChild(einwSmall);
     einwZeile.appendChild(einwTextGroup);
-    form.appendChild(einwZeile);
+    teile.einwilligung.appendChild(einwZeile);
 
     const einwBtn = document.createElement('button');
     einwBtn.type = 'button';
@@ -856,7 +976,7 @@ function renderMandantDetails(m) {
             showToast(err.message, 'error');
         }
     });
-    form.appendChild(einwBtn);
+    teile.einwilligung.appendChild(einwBtn);
 
     // Buttons
     const actions = document.createElement('div');
@@ -872,21 +992,14 @@ function renderMandantDetails(m) {
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-secondary';
     cancelBtn.textContent = 'Zurück';
-    cancelBtn.addEventListener('click', () => showView('liste'));
+    cancelBtn.addEventListener('click', () => showMandantDetails(m.id, 'details'));
+    if (abschnitt === 'einwilligung') submitBtn.classList.add('hidden');            // dort speichert der eigene Knopf
     actions.appendChild(cancelBtn);
 
-    // Expertenbereich: CORS-Ursprünge (für die meisten Mandanten ohne Bedeutung), standardmäßig verborgen; der gespeicherte Wert bleibt unverändert erhalten
-    const expertenSchalter = document.createElement('label');
-    expertenSchalter.className = 'experten-schalter feld-voll';
-    const expertenBox = document.createElement('input');
-    expertenBox.type = 'checkbox';
-    expertenBox.id = 'edit-experten';
-    expertenSchalter.appendChild(expertenBox);
-    expertenSchalter.appendChild(document.createTextNode(' Expertenfelder anzeigen'));
-    form.appendChild(expertenSchalter);
+    // Expertenbereich: CORS-Ursprünge (für die meisten Firmen ohne Bedeutung); eigene Kachel, der gespeicherte Wert bleibt bei jedem Speichern erhalten
     const expertenBereich = document.createElement('div');
     expertenBereich.id = 'experten-bereich';
-    expertenBereich.className = 'form-group feld-voll hidden';
+    expertenBereich.className = 'form-group feld-voll';
     const corsLabel = document.createElement('label');
     corsLabel.setAttribute('for', 'edit-cors_ursprunge');
     corsLabel.textContent = 'CORS-Ursprünge (JSON)';
@@ -916,8 +1029,7 @@ function renderMandantDetails(m) {
             submitBtn.title = 'Bitte JSON-Fehler beheben';
         }
     });
-    form.appendChild(expertenBereich);
-    expertenBox.addEventListener('change', () => expertenBereich.classList.toggle('hidden', !expertenBox.checked));
+    teile.experten.appendChild(expertenBereich);
 
     form.appendChild(actions);
 
@@ -943,10 +1055,8 @@ function renderMandantDetails(m) {
         try {
             cors_ursprunge = JSON.parse(document.getElementById('edit-cors_ursprunge').value);
         } catch (err) {
-            errorDiv.textContent = 'JSON-Fehler in den CORS-Ursprüngen (Expertenfelder): ' + err.message;
+            errorDiv.textContent = 'JSON-Fehler in den CORS-Ursprüngen (Expertenbereich): ' + err.message;
             errorDiv.className = 'error';
-            expertenBox.checked = true;
-            expertenBereich.classList.remove('hidden');
             return;
         }
 
@@ -1389,7 +1499,7 @@ async function renderMandantKI(m) {
         aktivCheckbox.id = 'ki-aktiv';
         aktivCheckbox.checked = ki.aktiv;
         aktivLabel.appendChild(aktivCheckbox);
-        aktivLabel.appendChild(document.createTextNode(' KI-Textverbesserung für diesen Mandanten aktivieren'));
+        aktivLabel.appendChild(document.createTextNode(' KI-Textverbesserung für diese Firma aktivieren'));
         aktivGroup.appendChild(aktivLabel);
         form.appendChild(aktivGroup);
 
@@ -1493,7 +1603,7 @@ async function renderNewsletter(m, archiv = false) {
                 statusCell.className = 'status';
                 const statusMarke = document.createElement('span');
                 statusMarke.className = 'status-marke status-' + e.status;
-                statusMarke.textContent = e.status;
+                statusMarke.textContent = anzeige(e.status);
                 statusCell.appendChild(statusMarke);
                 row.appendChild(statusCell);
 
@@ -1504,7 +1614,7 @@ async function renderNewsletter(m, archiv = false) {
 
                 const geplantCell = document.createElement('td');
                 geplantCell.className = 'datum';
-                geplantCell.textContent = e.geplant_ab ? berlinAnzeige(e.geplant_ab) : (e.status === 'entwurf' ? '–' : 'sofort');
+                geplantCell.textContent = e.geplant_ab ? berlinAnzeige(e.geplant_ab) : (e.status === 'entwurf' ? '–' : 'Sofort');
                 row.appendChild(geplantCell);
 
                 const erstelltCell = document.createElement('td');
@@ -2928,6 +3038,7 @@ async function renderAbonnenten(m) {
                 row.appendChild(auswahlCell);
 
                 const emailCell = document.createElement('td');
+                emailCell.className = 'abo-email';
                 emailCell.textContent = a.email || '(pseudonymisiert)';
                 row.appendChild(emailCell);
 
@@ -2942,26 +3053,30 @@ async function renderAbonnenten(m) {
                 row.appendChild(statusCell);
 
                 const rolleCell = document.createElement('td');
-                rolleCell.textContent = a.rolle || '-';
+                rolleCell.textContent = bezeichnung(m.design && m.design.rollen, a.rolle) || '-';
                 row.appendChild(rolleCell);
 
                 const interessenCell = document.createElement('td');
-                interessenCell.textContent = (a.interessen || []).join(', ') || '-';
+                interessenCell.textContent = (a.interessen || []).map(w => bezeichnung(m.design && m.design.interessen, w)).join(', ') || '-';
                 row.appendChild(interessenCell);
 
                 const tagsCell = document.createElement('td');
+                tagsCell.className = 'abo-tags';
                 tagsCell.textContent = (a.tags || []).join(', ') || '-';
                 row.appendChild(tagsCell);
 
                 const herkunftCell = document.createElement('td');
-                herkunftCell.textContent = a.herkunft || '-';
+                herkunftCell.className = 'abo-herkunft';
+                herkunftCell.textContent = anzeige(a.herkunft) || '-';
                 row.appendChild(herkunftCell);
 
                 const quelleCell = document.createElement('td');
+                quelleCell.className = 'abo-quelle';
                 quelleCell.textContent = a.quelle || '-';
                 row.appendChild(quelleCell);
 
                 const dateCell = document.createElement('td');
+                dateCell.className = 'abo-datum';
                 dateCell.textContent = a.einwilligung_am ? new Date(a.einwilligung_am).toLocaleDateString('de-DE') : '-';
                 row.appendChild(dateCell);
 
@@ -3097,7 +3212,11 @@ async function renderAbonnenten(m) {
 
         zeichneZeilen();
         aktualisiereLeiste();
-        card.appendChild(tabelle);
+        // Tabelle im Rahmen der Karte halten (catrin #20744): schmale Bildschirme scrollen innerhalb des Rahmens, lange Werte brechen um
+        const tabelleRahmen = document.createElement('div');
+        tabelleRahmen.className = 'tabelle-scroll';
+        tabelleRahmen.appendChild(tabelle);
+        card.appendChild(tabelleRahmen);
 
     } catch (err) {
         loadingDiv.textContent = 'Fehler: ' + err.message;
@@ -4769,14 +4888,14 @@ function baueLayoutEditorV2(m, entwurf, holeBetreff) {
     // Aufteilung der zwei Spalten (0.9.4, catrin #20731/#20735): Standard 2/3 : 1/3, auch für gespeicherte Entwürfe ohne Angabe
     const teilungWahl = document.createElement('select');
     teilungWahl.id = 'layout-teilung';
-    [['2:1', 'Links breiter: 2/3 : 1/3 (Text links, Bild rechts)'], ['50:50', 'Gleich breit: 50 : 50'], ['1:2', 'Rechts breiter: 1/3 : 2/3 (Bild links, Text rechts)']].forEach(([wert, text]) => {
+    [['2:1', 'Bild rechts (klein), Text links füllt den Rest'], ['1:2', 'Bild links (klein), Text rechts füllt den Rest'], ['50:50', 'Gleich breit: 50 : 50']].forEach(([wert, text]) => {
         const o = document.createElement('option');
         o.value = wert;
         o.textContent = text;
         teilungWahl.appendChild(o);
     });
     teilungWahl.value = (daten && daten.teilung) || '2:1';
-    const teilungGruppe = layoutGruppe('Spaltenbreite', teilungWahl, 'gilt für die Mail und die Browser-Ansicht (die Browser-Ansicht ist breiter); auf dem Handy stehen die Spalten untereinander');
+    const teilungGruppe = layoutGruppe('Spaltenbreite', teilungWahl, 'Die schmale Spalte ist 150 px breit, der Text füllt den Rest. Gilt für die Mail und die Browser-Ansicht (die Browser-Ansicht ist breiter); auf dem Handy stehen die Spalten untereinander.');
     wurzel.appendChild(teilungGruppe);
 
     // Zwei Spalten

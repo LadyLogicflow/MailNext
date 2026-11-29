@@ -175,9 +175,9 @@ class TestOberflaecheStatisch(unittest.TestCase):
     def test_formulare_nutzen_das_zweispalten_raster(self):
         """v0.9.1 (catrin #20700): Einstellungen und Import zweispaltig, Versand mit zwei Teilkarten, KI als Kachelzeile."""
         q = self.quelle()
-        for muster in ("form.className = 'form-spalten'", "'feld-voll", "feld-unten", "zwei-panels", "teilkarte", "form-spalten-innen", "info-raster", "einw-zeile"):
+        for muster in ("form.className = 'form-spalten'", "d.className = 'form-spalten einst-abschnitt'", "'feld-voll", "feld-unten", "zwei-panels", "teilkarte", "form-spalten-innen", "info-raster", "einw-zeile"):
             self.assertIn(muster, q, muster)
-        self.assertGreaterEqual(q.count("form.className = 'form-spalten'"), 2)  # Einstellungen und Import
+        self.assertGreaterEqual(q.count("form.className = 'form-spalten'") + q.count("className = 'form-spalten einst-abschnitt'"), 2)  # Einstellungsseiten und Import
 
     def test_css_raster_ist_mobil_einspaltig(self):
         pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "betreiber", "betreiber.css")
@@ -197,18 +197,44 @@ class TestOberflaecheStatisch(unittest.TestCase):
             self.assertIn(muster, q, muster)
 
     def test_rollen_und_interessen_sind_chips_cors_ist_expertenfeld(self):
-        """v0.9.3 (catrin #20721): keine rohen JSON-Textareas fuer Rollen/Interessen, CORS nur hinter 'Expertenfelder anzeigen'."""
+        """v0.9.3 (catrin #20721): keine rohen JSON-Textareas fuer Rollen/Interessen; CORS (ab 0.9.5) nur im Expertenbereich der Einstellungen."""
         q = self.quelle()
-        for muster in ("function chipListe(", "chipListe({id: 'rollen'", "chipListe({id: 'interessen'", "Expertenfelder anzeigen", "experten-bereich"):
+        for muster in ("function chipListe(", "chipListe({id: 'rollen'", "chipListe({id: 'interessen'", "Expertenbereich", "experten-bereich"):
             self.assertIn(muster, q, muster)
         for veraltet in ("'Rollen (JSON)'", "'Interessen (JSON)'", "Rollen, Interessen, CORS"):
             self.assertNotIn(veraltet, q, veraltet)
+
+    def test_keine_sichtbaren_mandant_begriffe_in_der_oberflaeche(self):
+        """v0.9.5 (catrin #20742): in der Betreiber-Oberflaeche heisst es Firma/Firmen. Bezeichner und Schnittstellenpfade (mandanten/, mandant_id) bleiben."""
+        import re
+        q = self.quelle()
+        sichtbar = []
+        for m in re.finditer(r"'([^'\n]*)'|\"([^\"\n]*)\"|`([^`\n]*)`", q):
+            s = m.group(1) or m.group(2) or m.group(3) or ""
+            if "andant" in s and not re.search(r"[/_$]|^[a-z]", s):
+                sichtbar.append(s)
+        self.assertEqual(sichtbar, [])
+        for neu in ("'Firmen'", "'Neue Firma'", "'Firma anlegen'", "Neue Firma anlegen", "Firma erfolgreich angelegt", "für diese Firma aktivieren"):
+            self.assertIn(neu, q, neu)
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "betreiber", "index.html")
+        with open(pfad, encoding="utf-8") as f:
+            self.assertNotIn("andant", f.read())
 
     def test_spaltenbreite_im_layout_editor(self):
         """v0.9.4 (catrin #20731/#20735): Auswahl Spaltenbreite 50:50 / 2:1 / 1:2, Standard 2:1 auch fuer Entwuerfe ohne Angabe."""
         q = self.quelle()
         for muster in ("'layout-teilung'", "teilung: teilungWahl.value", "(daten && daten.teilung) || '2:1'", "layout-spalten"):
             self.assertIn(muster, q, muster)
+
+    def test_reiter_kacheln_und_anzeigenamen(self):
+        """v0.9.5 (catrin #20744/#20746): Reiter Newsletter | Abonnenten | Versand | Einstellungen, Kacheln als Startseite der Einstellungen, grosse Anzeigenamen."""
+        q = self.quelle()
+        for muster in ("{id: 'newsletter', label: 'Newsletter'}, {id: 'abonnenten', label: 'Abonnenten'}, {id: 'versand', label: 'Versand'}, {id: 'details', label: 'Einstellungen'}",
+                       "function renderEinstellungenKacheln(", "unter-reiter", "tabelle-scroll", "const ANZEIGE", "anzeige(e.status)", "'Abonnenten (alle)'"):
+            self.assertIn(muster, q, muster)
+        for titel in ("Allgemein", "Farben", "Absender", "Links", "Einwilligungstext", "Bilder", "KI", "Rollen & Interessen", "Expertenbereich"):
+            self.assertIn("titel: '%s'" % titel, q, titel)
+        self.assertNotIn("'abonnenten (alle)'", q)
 
 
 if __name__ == "__main__":

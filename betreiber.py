@@ -222,7 +222,7 @@ def abonnenten_import(mandant_id):
     try:
         ergebnis = abonnenten.importieren(m, daten, quelle.strip(), d.get("rolle"), d.get("interessen"), nur_pruefen)
     except abonnenten.FormFehler as f:
-        return jsonify({"error": "eingabe_ungueltig", "feld": f.feld, "meldung": "Rolle oder Interessen gehören nicht zu diesem Mandanten."}), 400
+        return jsonify({"error": "eingabe_ungueltig", "feld": f.feld, "meldung": "Rolle oder Interessen gehören nicht zu dieser Firma."}), 400
     except import_csv.ImportFehler as f:
         return jsonify({"error": f.code, "meldung": f.meldung}), 400
     _audit("abonnenten_import_geprueft" if nur_pruefen else "abonnenten_import",

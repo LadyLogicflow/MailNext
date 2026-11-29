@@ -58,8 +58,39 @@ class TestUI(MN):
             self.assertIn(spalte, o["kopf"])
         zeile = [z for z in o["zeilen"] if "b@example.org" in z[0]][0]
         self.assertIn("Spender, Verein A", zeile)
-        self.assertIn("import", zeile)
+        self.assertIn("Import", zeile)
         self.assertIn("Mailchimp-Export Test", zeile)
+
+    def test_sichtbarer_begriff_ist_firma_nicht_mandant(self):
+        """0.9.5 (catrin #20742): "Das sind keine Mandanten, das sind Firmen" - Reiter, Titel, Knoepfe, Brotkrumen."""
+        self.vorbereiten()
+        o = self.node(szenario="firmenbegriff", mandant_name="HILO e. V.")
+        self.assertTrue(o["ok"], o)
+        self.assertEqual(o["nav"][:2], ["Firmen", "Neue Firma"])
+        self.assertEqual(o["liste"]["titel"], "Firmen")
+        self.assertEqual((o["anlegen"]["titel"], o["anlegen"]["knopf"]), ("Neue Firma anlegen", ["Firma anlegen"]))
+        self.assertTrue(o["krumen"].startswith("Firmen"), o["krumen"])
+        for ort in (o["liste"]["text"], o["anlegen"]["text"], o["seite"]):
+            self.assertNotIn("andant", ort)
+
+    def test_reiter_unterreiter_kacheln_und_brotkrumen(self):
+        """0.9.5 (catrin #20744): Newsletter | Abonnenten | Versand | Einstellungen; Import unter Abonnenten, Bilder/KI unter Einstellungen, Kacheln als Startseite."""
+        self.vorbereiten()
+        o = self.node(szenario="navigation095", mandant_name="HILO e. V.")
+        self.assertTrue(o["ok"], o)
+        self.assertEqual(o["start"], {"krumen": "Firmen>HILO e. V.", "reiter": ["Newsletter*", "Abonnenten", "Versand", "Einstellungen"], "unter": 0})
+        self.assertEqual(o["kacheln"]["krumen"], "Firmen>HILO e. V.>Einstellungen")
+        self.assertEqual(o["kacheln"]["reiter"][-1], "Einstellungen*")
+        self.assertEqual(o["kacheln"]["titel"], ["Allgemein", "Farben", "Absender", "Links", "Einwilligungstext", "Bilder", "KI", "Rollen & Interessen", "Expertenbereich"])
+        self.assertFalse(o["kacheln"]["formular"])                                                         # die Startseite zeigt nur Kacheln
+        self.assertEqual(o["farben"]["krumen"], "Firmen>HILO e. V.>Einstellungen>Farben")
+        self.assertEqual(o["farben"]["sichtbar"], ["abschnitt-farben"])
+        self.assertEqual(o["bilder"]["krumen"], "Firmen>HILO e. V.>Einstellungen>Bilder")
+        self.assertEqual(o["bilder"]["reiter"][-1], "Einstellungen*")
+        self.assertEqual(o["abo"]["unter"], ["Liste*", "Import"])
+        self.assertTrue(o["abo"]["rahmen"])                                                                # Tabelle im Scroll-Rahmen der Karte
+        self.assertEqual(o["import"]["krumen"], "Firmen>HILO e. V.>Abonnenten>Import")
+        self.assertEqual((o["import"]["reiter"][1], o["import"]["unter"]), ("Abonnenten*", ["Liste", "Import*"]))
 
     def test_segment_auswahl_und_empfaengerzahl(self):
         m = self.vorbereiten()
@@ -437,7 +468,7 @@ class TestEditor(MN):
         newsletter.testliste_setzen(m, ["catrin@bst-next.de"])
         newsletter.anlegen(m, "Zielgruppe", "Hallo https://beispiel.test/x", "abonnenten", {"tags": ["Spender"]})
         s = self.ops([{"op": "oeffnen", "betreff": "Zielgruppe"}, {"op": "testmail"}, {"op": "freigeben", "bestaetigen": False}])
-        self.assertTrue(any(a.startswith("confirm:") and "Zielgruppe: abonnenten: Tag Spender (oder)" in a and "2 Empfänger" in a for a in s[2]["alerts"]), s[2]["alerts"])
+        self.assertTrue(any(a.startswith("confirm:") and "Zielgruppe: Abonnenten: Tag Spender (oder)" in a and "2 Empfänger" in a for a in s[2]["alerts"]), s[2]["alerts"])
 
     # ----- 0.8.4 (catrin #20682): Archivieren, Wiederherstellen, Kopieren in der Entwurfsliste -----
 
@@ -491,8 +522,8 @@ class TestEditor(MN):
         m = self.vorbereiten()
         s = self.ops([{"op": "warten", "ms": 500}])
         z = s[0]["zustand"]
-        self.assertEqual(z["reiter"], ["Einstellungen", "Abonnenten", "Import", "Bilder", "Newsletter*", "Versand", "KI"])      # Arbeitsablauf, aktiver Reiter markiert
-        self.assertEqual(z["krumen"].replace("\u203a", ">"), "Mandanten>HILO e. V.")                                           # Wo bin ich?
+        self.assertEqual(z["reiter"], ["Newsletter*", "Abonnenten", "Versand", "Einstellungen"])      # Arbeitsablauf, aktiver Reiter markiert
+        self.assertEqual(z["krumen"].replace("\u203a", ">"), "Firmen>HILO e. V.")                                           # Wo bin ich?
         self.assertEqual(z["karten"], ["karte", "testliste-karte"])                                                            # Entwuerfe und Testliste getrennt
 
     def test_leerer_zustand_erklaert_den_naechsten_schritt(self):
@@ -535,13 +566,13 @@ class TestEditor(MN):
         zeilen = {z[0]: z for z in s[0]["zustand"]["listen_zeilen"]}
         ziele = {k: v[3] for k, v in zeilen.items()}
         self.assertEqual(ziele, {
-            "e-test": "testliste",
-            "e-alle": "abonnenten (alle) – 4 Empfänger",
-            "e-oder": "abonnenten: Tag Spender (oder) – 2 Empfänger",
-            "e-und": "abonnenten: Tag Spender, Verein A (und) – 1 Empfänger",
-            "e-ausser": "abonnenten: Tag Spender (außer) – 2 Empfänger",
-            "e-ohne": "abonnenten: ohne jeden Tag – 1 Empfänger",
-            "e-rolle": "abonnenten: Rolle verein, Interesse sortnext – 0 Empfänger",       # in dieser Testlage hat niemand diese Rolle: die Zahl kommt vom Server, nicht aus der Oberfläche
+            "e-test": "Testliste",
+            "e-alle": "Abonnenten (alle) – 4 Empfänger",
+            "e-oder": "Abonnenten: Tag Spender (oder) – 2 Empfänger",
+            "e-und": "Abonnenten: Tag Spender, Verein A (und) – 1 Empfänger",
+            "e-ausser": "Abonnenten: Tag Spender (außer) – 2 Empfänger",
+            "e-ohne": "Abonnenten: ohne jeden Tag – 1 Empfänger",
+            "e-rolle": "Abonnenten: Rolle verein, Interesse sortnext – 0 Empfänger",       # in dieser Testlage hat niemand diese Rolle: die Zahl kommt vom Server, nicht aus der Oberfläche
         })
 
     def test_entwurfsliste_ohne_empfaengerzahl_bei_freigegebenem_entwurf_nur_kurzform(self):
@@ -552,7 +583,7 @@ class TestEditor(MN):
             c.execute("UPDATE entwurf SET status='versendet' WHERE id=?", (e["id"],))
         s = self.ops([{"op": "warten", "ms": 800}])
         zeile = [z for z in s[0]["zustand"]["listen_zeilen"] if z[0] == "e-frei"][0]
-        self.assertEqual(zeile[3], "abonnenten: Tag Spender (oder)")                 # die Zahl von heute waere nicht die Zahl des Versands
+        self.assertEqual(zeile[3], "Abonnenten: Tag Spender (oder)")                 # die Zahl von heute waere nicht die Zahl des Versands
         self.assertFalse([r for r in s[0]["requests"] if "empfaengervorschau" in r])
 
     def test_anlegen_speichert_betreff_text_ziel_und_segment(self):
@@ -617,7 +648,7 @@ class TestEditor(MN):
         self.assertEqual(self.entwuerfe()[0]["status"], "freigegeben")
         with db.verbindung() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM empfaenger WHERE entwurf_id=1").fetchone()[0], 2)
-        self.assertTrue(any("freigegeben" in row[1] or "freigegeben" in " ".join(row) for row in s[3]["zustand"]["listen_zeilen"]), s[3]["zustand"])
+        self.assertTrue(any("Freigegeben" in row[2] or "Freigegeben" in " ".join(row) for row in s[3]["zustand"]["listen_zeilen"]), s[3]["zustand"])
 
     @staticmethod
     def berlin_in(**kw):
@@ -966,7 +997,7 @@ class TestChips(MN):
         o = self.ops([{"op": "speichern"}])
         self.assertEqual(o["schritte"][0]["zustand"]["put"]["design"]["cors_ursprunge"], ["https://beispiel.test"])      # unsichtbar, aber nicht verloren
         self.assertEqual(self.design()["cors_ursprunge"], ["https://beispiel.test"])
-        o = self.ops([{"op": "experten", "an": True}, {"op": "tippen", "id": "edit-cors_ursprunge", "wert": '["https://neu.test"]'}, {"op": "speichern"}])
+        o = self.ops([{"op": "experten"}, {"op": "tippen", "id": "edit-cors_ursprunge", "wert": '["https://neu.test"]'}, {"op": "speichern"}])
         self.assertTrue(o["schritte"][0]["zustand"]["experten_sichtbar"])
         self.assertEqual(self.design()["cors_ursprunge"], ["https://neu.test"])
 

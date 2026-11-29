@@ -114,7 +114,18 @@ def main(ziel, praefix=""):
         foto(s, "01-mandantenliste")
         s.get_by_text("BSt Next GmbH").first.click()
         s.wait_for_timeout(900)
-        foto(s, "02-mandant-einstellungen")
+        foto(s, "02-firma-newsletter-erste-seite")
+        s.locator("#main").get_by_role("button", name="Einstellungen", exact=True).first.click()
+        s.wait_for_timeout(700)
+        foto(s, "02a-einstellungen-kacheln")
+        s.locator(".kachel", has_text="Farben").first.click()
+        s.wait_for_timeout(700)
+        foto(s, "02b-einstellungen-farben")
+        s.locator("#main").get_by_role("button", name="Einstellungen", exact=True).first.click()
+        s.wait_for_timeout(500)
+        s.locator(".kachel", has_text="Rollen").first.click()
+        s.wait_for_timeout(700)
+        foto(s, "02c-einstellungen-rollen")
         s.get_by_role("button", name="Newsletter").first.click()
         s.wait_for_timeout(900)
         foto(s, "03-newsletter-leer")
@@ -135,7 +146,17 @@ def main(ziel, praefix=""):
         s.wait_for_timeout(300)
         foto(s, "12-freigabe-panel")
         for nr, reiter in (("07", "Versand"), ("08", "Import"), ("09", "Bilder"), ("10", "KI")):
-            s.get_by_role("button", name=reiter, exact=True).first.click()
+            haupt = s.locator("#main")
+            if reiter == "Versand":
+                haupt.get_by_role("button", name="Versand", exact=True).first.click()
+            elif reiter == "Import":
+                haupt.get_by_role("button", name="Abonnenten", exact=True).first.click()
+                s.wait_for_timeout(500)
+                haupt.get_by_role("button", name="Import", exact=True).first.click()
+            else:
+                haupt.get_by_role("button", name="Einstellungen", exact=True).first.click()
+                s.wait_for_timeout(500)
+                s.locator(".kachel", has_text=reiter).first.click()
             s.wait_for_timeout(900)
             foto(s, nr + "-" + reiter.lower())
         # 0.9.4: Layout-Entwurf, oeffentliche Browser-Ansicht und Editor mit Spaltenbreite

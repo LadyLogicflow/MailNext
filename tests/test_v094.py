@@ -19,42 +19,51 @@ def mit_teilung(teilung, links, rechts):
 
 
 class TestTeilung(Basis080):
+    """0.9.4 (Aufteilung) und 0.9.5 (catrin #20748/#20750): bei 2:1 und 1:2 ist die schmale Spalte eine feste 150-px-Zelle mit kleinem, zentriertem Bild, der Text fließt."""
+
+    SCHMAL_RECHTS = '<td class="sp" width="150" valign="top" style="padding:0">'
+
     def test_ohne_teilung_gilt_2_zu_1_und_50_50_bleibt_waehlbar(self):
         m, ids = self.vorbereiten()
         sauber, _ = layout.pruefen(m, v2([text()], [bild(ids[0])]))
         self.assertEqual(sauber["teilung"], "2:1")
         h = self.html(m, v2([text()], [bild(ids[0])]))
-        self.assertIn('width="66%"', h)
+        self.assertIn(self.SCHMAL_RECHTS, h)
         self.assertNotIn('width="50%"', h)
         h = self.html(m, mit_teilung("50:50", [text()], [bild(ids[0])]))
         self.assertEqual(h.count('width="50%"'), 2)
+        self.assertNotIn('width="150"', h)
 
-    def test_text_zwei_drittel_bild_ein_drittel(self):
+    def test_text_links_fliesst_bild_rechts_ist_klein_und_zentriert(self):
         m, ids = self.vorbereiten()
-        h = self.html(m, mit_teilung("2:1", [text("<p>TEXT</p>")], [bild(ids[0])]))
-        self.assertIn('<td class="sp" width="66%"', h)
-        self.assertIn('<td class="sp" width="34%"', h)
-        self.assertLess(h.index('width="66%"'), h.index('width="34%"'))            # links breit, rechts schmal
-        self.assertIn("max-width:179px", h)                                        # Bild in der schmalen Spalte: (552 - 24) * 34 / 100
-        self.assertNotIn("max-width:264px", h)
+        h = self.html(m, mit_teilung("2:1", [text("<p>TEXT</p>")], [bild(ids[0], bildunterschrift="Unter")]))
+        self.assertIn('<td class="sp" valign="top" style="padding:0 12px 0 0">', h)               # Text links: keine Breitenangabe, nimmt den Rest
+        self.assertLess(h.index('class="sp" valign="top"'), h.index(self.SCHMAL_RECHTS))
+        self.assertIn("max-width:150px", h)                                                       # Bild hoechstens 150 px
+        self.assertRegex(h, r'<td align="center" style="padding:0 0 18px"><img [^>]*margin:0 auto;')
+        self.assertIn("text-align:center", h)                                                     # Bildunterschrift zentriert
+        self.assertNotIn('width="66%"', h)
+        self.assertNotIn('width="34%"', h)
 
-    def test_umgekehrt_bild_zwei_drittel_text_ein_drittel(self):
+    def test_umgekehrt_bild_links_klein_text_rechts_fliesst(self):
         m, ids = self.vorbereiten()
         h = self.html(m, mit_teilung("1:2", [bild(ids[0])], [text("<p>TEXT</p>")]))
-        self.assertLess(h.index('width="34%"'), h.index('width="66%"'))
-        self.assertIn("max-width:179px", h)                                        # Bild links, jetzt die schmale Spalte
+        self.assertLess(h.index('<td class="sp" width="150" valign="top"'), h.index('<td class="sp" valign="top" style="padding:0 0 0 12px">'))
+        self.assertIn("max-width:150px", h)
 
-    def test_bild_in_der_breiten_spalte_wird_breiter(self):
+    def test_bild_in_der_breiten_spalte_wird_so_breit_wie_der_rest(self):
         m, ids = self.vorbereiten()
         h = self.html(m, mit_teilung("2:1", [bild(ids[0])], [text("<p>TEXT</p>")]))
-        self.assertIn("max-width:348px", h)                                        # (552 - 24) * 66 / 100 = 348,5 abgerundet
+        self.assertIn("max-width:390px", h)                                                       # 552 - 150 - 12
+        self.assertNotIn("max-width:150px", h)
 
     def test_eine_spalte_belegt_ignoriert_die_teilung(self):
         m, ids = self.vorbereiten()
         h = self.html(m, mit_teilung("2:1", [], [text("<p>Nur rechts</p>"), bild(ids[0])]))
         self.assertEqual(h.count('class="sp"'), 1)
         self.assertIn('width="100%" valign="top"', h)
-        self.assertNotIn('width="66%"', h)
+        self.assertNotIn('width="150"', h)
+        self.assertIn("max-width:552px", h)
 
     def test_ungueltige_teilung_ist_ein_400er_fehler(self):
         m, ids = self.vorbereiten()
@@ -66,16 +75,17 @@ class TestTeilung(Basis080):
 
     def test_die_mail_bleibt_600_breit_die_oeffentliche_ansicht_wird_breiter(self):
         m, ids = self.vorbereiten()
-        sauber, _ = layout.pruefen(m, mit_teilung("2:1", [text("<p>TEXT</p>")], [bild(ids[0])]))
+        sauber, _ = layout.pruefen(m, mit_teilung("2:1", [bild(ids[0])], [bild(ids[0])]))
         mail = layout.html_rendern(m, "B", sauber, "https://x.test/e", "https://x.test/a")
         self.assertIn('width="600"', mail)
         self.assertIn("max-width:600px", mail)
         self.assertNotIn("1040", mail)
+        self.assertIn("max-width:390px", mail)
         breit = layout.html_rendern(m, "B", sauber, None, None, breite=layout.ANSICHT_BREITE_PX)
         self.assertIn('width="1040"', breit)
         self.assertIn("max-width:1040px", breit)
-        self.assertIn('width="66%"', breit)                                        # gleiche Aufteilung
-        self.assertIn("max-width:329px", breit)                                    # (1040 - 48 - 24) * 34 / 100 = 329
+        self.assertIn("max-width:830px", breit)                                                   # 1040 - 48 - 150 - 12: der Text bekommt den Platz
+        self.assertIn("max-width:150px", breit)                                                   # das kleine Bild bleibt klein
         self.assertGreaterEqual(layout.ANSICHT_BREITE_PX, 1024)
         self.assertLessEqual(layout.ANSICHT_BREITE_PX, 1100)
 
@@ -85,7 +95,7 @@ class TestTeilung(Basis080):
         kennung = newsletter._ansicht_kennung(newsletter._zeile(m["id"], e["id"]))
         h = newsletter.ansicht_html(m["slug"], kennung)
         self.assertIn('width="1040"', h)
-        self.assertIn('width="66%"', h)
+        self.assertIn(self.SCHMAL_RECHTS, h)
 
 
 class TestRueckwirkendBestehendeEntwuerfe(Basis080):
@@ -127,7 +137,7 @@ class TestRueckwirkendBestehendeEntwuerfe(Basis080):
             self.assertEqual(gelesen["blocks"]["teilung"], "2:1", status)
             kennung = newsletter._ansicht_kennung(self.zeile(eid))
             ansicht = newsletter.ansicht_html(m["slug"], kennung)
-            self.assertIn('width="66%"', ansicht, status)
+            self.assertIn('<td class="sp" width="150" valign="top"', ansicht, status)
             self.assertIn('width="1040"', ansicht, status)
             z = self.zeile(eid)                                                          # nichts in der Zeile angefasst
             self.assertNotIn("teilung", json.loads(z["blocks"]), status)

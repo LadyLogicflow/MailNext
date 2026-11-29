@@ -117,7 +117,7 @@ def anlegen(slug: str, name: str, design: dict | None, akteur: str) -> dict:
         raise Ungueltig("name fehlt")
     d = design_pruefen(design or {})
     if d["logo_bild_id"] is not None:
-        raise Ungueltig("logo_bild_id kann erst nach dem Anlegen gesetzt werden (das Bild gehört zu einem bestehenden Mandanten)")
+        raise Ungueltig("logo_bild_id kann erst nach dem Anlegen gesetzt werden (das Bild gehört zu einer bestehenden Firma)")
     with db.verbindung() as c:
         if c.execute("SELECT 1 FROM mandant WHERE slug=?", (slug,)).fetchone():
             raise Ungueltig("Diese Kennung (slug) gibt es schon")
@@ -150,7 +150,7 @@ def alle() -> list:
 def aendern(mandant_id: int, name=None, aktiv=None, design=None) -> dict:
     m = lesen(mandant_id)
     if m is None:
-        raise Ungueltig("Mandant nicht gefunden")
+        raise Ungueltig("Firma nicht gefunden")
     neuer_name = _text(name, "name", 100) if name is not None else m["name"]
     if not neuer_name:
         raise Ungueltig("name fehlt")
@@ -158,7 +158,7 @@ def aendern(mandant_id: int, name=None, aktiv=None, design=None) -> dict:
     if neues_design.get("logo_bild_id") is not None:
         import bilder
         if not bilder.gehoert_zu(mandant_id, neues_design["logo_bild_id"]):
-            raise Ungueltig("logo_bild_id: Dieses Bild gibt es für diesen Mandanten nicht")
+            raise Ungueltig("logo_bild_id: Dieses Bild gibt es für diese Firma nicht")
     with db.verbindung() as c:
         c.execute("UPDATE mandant SET name=?, aktiv=?, design=?, geaendert=? WHERE id=?",
                   (neuer_name, 1 if (m["aktiv"] if aktiv is None else bool(aktiv)) else 0,
@@ -175,7 +175,7 @@ def einwilligung_anlegen(mandant_id: int, version: str, text: str) -> dict:
     if not (20 <= len(text) <= 1000) or "\n" in text:
         raise Ungueltig("Der Einwilligungstext muss eine Zeile mit 20 bis 1000 Zeichen sein")
     if lesen(mandant_id) is None:
-        raise Ungueltig("Mandant nicht gefunden")
+        raise Ungueltig("Firma nicht gefunden")
     sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     with db.verbindung() as c:
         if c.execute("SELECT 1 FROM einwilligung WHERE mandant_id=? AND version=?", (int(mandant_id), version)).fetchone():
@@ -218,7 +218,7 @@ def versandmodus(mandant_id: int) -> str:
 def versand_setzen(mandant_id: int, eingabe: dict, akteur: str) -> dict:
     """Schreibt nur die übergebenen Felder. Geheimes (Passwort) wird nie zurückgegeben."""
     if lesen(mandant_id) is None:
-        raise Ungueltig("Mandant nicht gefunden")
+        raise Ungueltig("Firma nicht gefunden")
     if not isinstance(eingabe, dict):
         raise Ungueltig("Objekt erwartet")
     fremd = set(eingabe) - set(SMTP_FELDER) - {"versandmodus"}

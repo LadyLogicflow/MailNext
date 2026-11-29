@@ -937,6 +937,96 @@ form > .form-actions {
     color: var(--ink);
 }
 
+.kacheln {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1rem;
+    margin: 1rem 0;
+}
+
+.kachel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    align-items: flex-start;
+    padding: 1.1rem 1.25rem;
+    text-align: left;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--lime-600);
+    border-radius: 6px;
+    color: var(--navy-900);
+    cursor: pointer;
+    font: inherit;
+}
+
+.kachel strong {
+    font-size: 1.05rem;
+}
+
+.kachel span {
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+}
+
+.kachel:hover {
+    background: var(--navy-100);
+    border-color: var(--navy-500);
+}
+
+.kachel:focus-visible {
+    outline: 2px solid var(--navy-500);
+    outline-offset: 2px;
+}
+
+.kachel-still {
+    border-left-color: var(--line-strong);
+    background: transparent;
+}
+
+.unter-reiter {
+    display: flex;
+    gap: 0.4rem;
+    margin: -0.5rem 0 1.25rem;
+}
+
+.unter-reiter-btn {
+    padding: 0.35rem 0.9rem;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.unter-reiter-btn.aktiv {
+    background: var(--navy-900);
+    border-color: var(--navy-900);
+    color: #fff;
+}
+
+.tabelle-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.abo-email {
+    overflow-wrap: anywhere;
+}
+
+.abo-tags,
+.abo-herkunft,
+.abo-quelle {
+    max-width: 14rem;
+    overflow-wrap: anywhere;
+}
+
+.abo-datum {
+    white-space: nowrap;
+}
+
 .layout-spalten {
     display: grid;
     gap: 1rem;

@@ -9,6 +9,7 @@ Blockschema version 2 (ab 0.8.0): ``balken`` {text 0-60, url, farbe #rrggbb|null
 Textblock {typ "text", text_html, ausrichtung links|blocksatz|zentriert, farbe #rrggbb|null} und Bildblock {typ "bild", bild_id, alt, bildunterschrift, bildunterschrift_farbe, url}.
 Ab 0.9.4 optional ``teilung`` ("50:50", "2:1" = links 2/3 und rechts 1/3, "1:2"); fehlt sie, gilt 2:1 (catrin #20735: auch gespeicherte Layouts ohne Angabe erscheinen rückwirkend so; die gespeicherten Blöcke und ihr Hash bleiben dabei unverändert).
 Die Mail ist 600 px breit; die öffentliche Browser-Ansicht nutzt ANSICHT_BREITE_PX (gleiche Blöcke, breitere Spalten).
+Ab 0.9.5 (catrin #20748/#20750) ist bei "2:1" und "1:2" die schmale Spalte eine feste Zelle (BILD_SCHMAL_PX breite Bilder, zentriert) und die andere Spalte nimmt den ganzen Rest auf (Text fließt); "50:50" bleibt symmetrisch.
 Grenzen: höchstens 20 Blöcke je Spalte, 12 Bilder, 60 000 Zeichen Text insgesamt. Farben nur als exakter Hex-Wert; Stile entstehen ausschließlich hier beim Rendern. Version 1 bleibt unverändert."""
 import html
 import re
@@ -30,6 +31,9 @@ URL_MAX = 300
 SPALTE_BILD_PX = 216
 KEYS = {"version", "balken", "text_html", "bilder"}
 KEYS_V2 = {"version", "balken", "spalten", "teilung"}
+BILD_SCHMAL_PX = 150                                                     # Bilder in der schmalen Spalte (2:1 rechts, 1:2 links): feste Breite, zentriert
+SPALTE_SCHMAL_PX = BILD_SCHMAL_PX + 12                                   # Zelle der schmalen Spalte: Bild plus 12 px Abstand zum Text
+SCHMAL_SEITE = {"2:1": "rechts", "1:2": "links"}
 TEILUNG_STANDARD = "2:1"
 TEILUNGEN = {"50:50": (50, 50), "2:1": (66, 34), "1:2": (34, 66)}          # Tabellenbreiten in Prozent (Outlook: width-Attribute, kein Flex/Grid)
 MAIL_BREITE_PX = 600
@@ -84,7 +88,7 @@ def _bild_pruefen(mandant: dict, e, feld: str, erlaubt: set, leer_vorbelegen: bo
         raise LayoutFehler("blocks_ungueltig", "%s: nur %s erlaubt" % (feld, ", ".join(sorted(erlaubt - {"typ"}))), feld)
     bid = e.get("bild_id")
     if isinstance(bid, bool) or not isinstance(bid, int) or not bilder.gehoert_zu(mandant["id"], bid):
-        raise LayoutFehler("bild_unbekannt", "%s: Dieses Bild gibt es für diesen Mandanten nicht" % feld, feld + ".bild_id")
+        raise LayoutFehler("bild_unbekannt", "%s: Dieses Bild gibt es für diese Firma nicht" % feld, feld + ".bild_id")
     alt = e.get("alt")
     if alt is None or (leer_vorbelegen and alt == ""):                              # Vorbelegung aus dem Bild (Version 2: auch bei leerem Feld)
         alt = bilder.lesen(mandant, bid)["alt"]
@@ -268,7 +272,7 @@ def kopf_html(mandant: dict, balken_text: str | None = None, balken_url: str | N
     return zeilen
 
 
-def _bild_html(mandant: dict, bild: dict, max_px: int = SPALTE_BILD_PX) -> str:
+def _bild_html(mandant: dict, bild: dict, max_px: int = SPALTE_BILD_PX, zentriert: bool = False) -> str:
     adresse = bilder.oeffentliche_adresse(bild["bild_id"])
     if not adresse:
         return ""
@@ -277,29 +281,36 @@ def _bild_html(mandant: dict, bild: dict, max_px: int = SPALTE_BILD_PX) -> str:
     breite = min(with_info["breite"], max_px)
     hoehe = max(1, round(with_info["hoehe"] * breite / with_info["breite"]))
     img = ('<img src="%s" alt="%s" width="%d" height="%d" border="0" style="display:block;border:0;outline:none;text-decoration:none;'
-           'width:100%%;max-width:%dpx;height:auto">' % (html.escape(src, quote=True), html.escape(bild["alt"], quote=True), breite, hoehe, max_px))
+           '%swidth:100%%;max-width:%dpx;height:auto">' % (html.escape(src, quote=True), html.escape(bild["alt"], quote=True), breite, hoehe, "margin:0 auto;" if zentriert else "", max_px))
     if bild.get("url"):
         img = '<a href="%s" style="text-decoration:none">%s</a>' % (html.escape(bild["url"], quote=True), img)
     unterschrift = ""
     if bild.get("bildunterschrift"):
-        unterschrift = ('<p class="unterschrift" style="margin:6px 0 0;font-size:13px;line-height:1.4;color:%s">%s</p>'
-                        % (textformat.hex_farbe(bild.get("bildunterschrift_farbe")) or "#6b7280", html.escape(bild["bildunterschrift"])))
-    return '<tr><td style="padding:0 0 18px">%s%s</td></tr>' % (img, unterschrift)
+        unterschrift = ('<p class="unterschrift" style="margin:6px 0 0;font-size:13px;line-height:1.4;color:%s%s">%s</p>'
+                        % (textformat.hex_farbe(bild.get("bildunterschrift_farbe")) or "#6b7280", ";text-align:center" if zentriert else "", html.escape(bild["bildunterschrift"])))
+    return '<tr><td%s style="padding:0 0 18px">%s%s</td></tr>' % (' align="center"' if zentriert else "", img, unterschrift)
 
 
 def _spalten_zeile(mandant: dict, blocks: dict, breite: int = MAIL_BREITE_PX) -> str:
-    """Inhaltszeile der Version 2: zwei Spalten nach ``teilung`` (50:50, 2:1, 1:2) mit den Blöcken in Listenreihenfolge; ist eine Spalte leer, nimmt die andere die volle Breite.
+    """Inhaltszeile der Version 2: zwei Spalten mit den Blöcken in Listenreihenfolge; ist eine Spalte leer, nimmt die andere die volle Breite.
+    ``teilung``: 50:50 = zwei gleich breite Zellen; 2:1 und 1:2 = die schmale Spalte (rechts bzw. links) ist eine feste Zelle (SPALTE_SCHMAL_PX, Bilder BILD_SCHMAL_PX breit,
+    zentriert), die andere hat keine Breitenangabe und nimmt den Rest (Text fließt). Tabellen mit width-Attributen, kein Flex/Grid (Outlook).
     Auf schmalen Bildschirmen stapeln die Zellen (Klasse sp): links, dann rechts. ``breite`` ist die Gesamtbreite der Karte (Mail 600, Browser-Ansicht breiter)."""
     d = mandant["design"]
     primaer = d["farbe_primaer"]
     spalten = blocks["spalten"]
     belegt = [n for n in ("links", "rechts") if spalten[n]]
-    prozent = dict(zip(("links", "rechts"), TEILUNGEN[blocks.get("teilung") or TEILUNG_STANDARD]))
+    teilung = blocks.get("teilung") or TEILUNG_STANDARD
+    schmal = SCHMAL_SEITE.get(teilung)                       # None bei 50:50
     nutzbar = breite - 2 * INNENABSTAND_PX
     if len(belegt) == 1:
         px = {belegt[0]: nutzbar}
+    elif schmal:
+        breit = "links" if schmal == "rechts" else "rechts"
+        px = {schmal: BILD_SCHMAL_PX, breit: nutzbar - SPALTE_SCHMAL_PX}
     else:
-        px = {n: int((nutzbar - SPALTENLUECKE_PX) * prozent[n] / 100) for n in ("links", "rechts")}
+        px = {n: int((nutzbar - SPALTENLUECKE_PX) * 0.5) for n in ("links", "rechts")}
+    zentriert = len(belegt) == 2 and schmal
 
     def spalte(name):
         zeilen = []
@@ -308,13 +319,19 @@ def _spalten_zeile(mandant: dict, blocks: dict, breite: int = MAIL_BREITE_PX) ->
                 zeilen.append('<tr><td class="txt" style="padding:0 0 18px;font-size:16px;color:%s">%s</td></tr>'
                               % (d["farbe_text"], textformat.rendern(b["text_html"], primaer, primaer, b.get("ausrichtung"), b.get("farbe"))))
             else:
-                zeilen.append(_bild_html(mandant, b, px[name]))
+                zeilen.append(_bild_html(mandant, b, px[name], zentriert=bool(zentriert and name == schmal)))
         return '<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0">%s</table>' % "".join(zeilen)
     if len(belegt) == 1:
         zellen = '<td class="sp" width="100%%" valign="top" style="padding:0">%s</td>' % spalte(belegt[0])
+    elif schmal == "rechts":
+        zellen = ('<td class="sp" valign="top" style="padding:0 12px 0 0">%s</td><td class="sp" width="%d" valign="top" style="padding:0">%s</td>'
+                  % (spalte("links"), BILD_SCHMAL_PX, spalte("rechts")))
+    elif schmal == "links":
+        zellen = ('<td class="sp" width="%d" valign="top" style="padding:0">%s</td><td class="sp" valign="top" style="padding:0 0 0 12px">%s</td>'
+                  % (BILD_SCHMAL_PX, spalte("links"), spalte("rechts")))
     else:
-        zellen = ('<td class="sp" width="%d%%" valign="top" style="padding:0 12px 0 0">%s</td><td class="sp" width="%d%%" valign="top" style="padding:0 0 0 12px">%s</td>'
-                  % (prozent["links"], spalte("links"), prozent["rechts"], spalte("rechts")))
+        zellen = ('<td class="sp" width="50%%" valign="top" style="padding:0 12px 0 0">%s</td><td class="sp" width="50%%" valign="top" style="padding:0 0 0 12px">%s</td>'
+                  % (spalte("links"), spalte("rechts")))
     return '<tr><td style="padding:24px"><table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0"><tr>%s</tr></table></td></tr>' % zellen
 
 

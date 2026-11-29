@@ -126,7 +126,7 @@ def _antwort_lesen(daten) -> dict:
 def verbessern(mandant: dict, betreiber_email: str, betreff, text, anweisung=None) -> dict:
     """Liefert {'vorschlag': {betreff, text}, 'zeichen_ein', 'zeichen_aus'}. Wirft Fehler. Nichts davon wird gespeichert."""
     if not aktiv(mandant["id"]):
-        raise Fehler("funktion_nicht_aktiv", "Die KI-Textverbesserung ist für diesen Mandanten nicht aktiviert.", 409)
+        raise Fehler("funktion_nicht_aktiv", "Die KI-Textverbesserung ist für diese Firma nicht aktiviert.", 409)
     betreff, text, anweisung = _pruefen(betreff, text, anweisung)
     if not schluessel_gesetzt():
         raise Fehler("kein_ki_zugang", "Es ist kein KI-Zugang eingerichtet.", 503)
