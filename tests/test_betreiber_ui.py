@@ -227,7 +227,7 @@ class TestOberflaecheStatisch(unittest.TestCase):
             self.assertIn(muster, q, muster)
 
     def test_chevron_ist_ein_svg_in_x_hoehe_und_die_logo_groesse_ist_waehlbar(self):
-        """v0.9.6 (catrin #20772/#20776): Chevron der Wortmarke = SVG-Polyline mit drei Punkten (kein Textzeichen), Hoehe = x-Hoehe des t (0,53 em); Logo-Groesse im Formular."""
+        """v0.9.6 (catrin #20772/#20776): Chevron der Wortmarke = SVG-Polyline mit drei Punkten (kein Textzeichen), Hoehe = Versalhoehe (0,69 em, catrin #20799); Logo-Groesse im Formular."""
         import re
         basis = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "betreiber")
         with open(os.path.join(basis, "index.html"), encoding="utf-8") as f:
@@ -236,14 +236,19 @@ class TestOberflaecheStatisch(unittest.TestCase):
         self.assertIsNotNone(m)
         wortmarke = m.group(1)
         self.assertIn('<svg class="pn-chevron"', wortmarke)
-        self.assertEqual(len(re.search(r'<polyline points="([^"]+)"', wortmarke).group(1).split()), 3)       # drei Punkte in Keilform
+        punkte = [tuple(float(w) for w in p.split(",")) for p in re.search(r'<polyline points="([^"]+)"', wortmarke).group(1).split()]
+        self.assertEqual(len(punkte), 3)                                                                     # drei Punkte in Keilform
+        self.assertEqual(punkte[0][0], punkte[2][0])                                                         # gleichschenklig: beide Enden auf gleicher Hoehe der Linie
+        self.assertAlmostEqual(punkte[1][1], (punkte[0][1] + punkte[2][1]) / 2, places=2)                    # Spitze mittig
+        self.assertAlmostEqual(punkte[0][1], 7.35)                                                           # oben und unten bleibt die halbe Strichstaerke bis zum Rand von 0 bis 69
+        self.assertAlmostEqual(punkte[2][1], 69 - 7.35)
         self.assertNotIn("&gt;", wortmarke)
         self.assertNotRegex(re.sub(r"<[^>]+>", "", wortmarke), r"[>\u203a]")                                     # kein Textzeichen
         with open(os.path.join(basis, "betreiber.css"), encoding="utf-8") as f:
             css = f.read()
         regel = css[css.index(".produktname .pn-chevron {"):]
         regel = regel[:regel.index("}")]
-        self.assertIn("height: 0.53em", regel)
+        self.assertIn("height: 0.69em", regel)
         self.assertIn("var(--lime-300)", regel)
         q = self.quelle()
         for muster in ("edit-logo_breite", "logo_breite: document.getElementById('edit-logo_breite').value", "Logo-Größe im Newsletter"):

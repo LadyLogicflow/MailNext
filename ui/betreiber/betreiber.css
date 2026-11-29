@@ -115,15 +115,16 @@ header {
     color: var(--lime-300);
 }
 
-/* Chevron nach Stylebook v1.1 (Signature Element): eigenes grafisches Element (SVG-Polyline mit drei Punkten), Hoehe = x-Hoehe des "t" der Wortmarke
-   (Archivo Black: 0,53 em) einschliesslich Strichstaerke, sitzt auf der Grundlinie neben dem "t"; Strichstaerke 0,2 der Hoehe wie im Logo */
+/* Chevron nach Stylebook v1.1 (Signature Element): eigenes grafisches Element (SVG-Polyline mit drei Punkten, gleichschenklig). Hoehe (Auftrag catrin vom 29.11.2026, v0.9.7):
+   Versalhoehe der Wortmarke (Archivo Black 0,69 em, = Oberkante des "t"-Stamms) einschliesslich Strichstaerke, unten auf der Grundlinie, Spitze mittig;
+   Strichstaerke 0,27 der Linienhoehe wie im Logo */
 .produktname .pn-chevron {
-    width: 0.36em;
-    height: 0.53em;
+    width: 0.47em;
+    height: 0.69em;
     margin-left: 0.04em;
     fill: none;
     stroke: var(--lime-300);
-    stroke-width: 11.3;
+    stroke-width: 14.7;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
