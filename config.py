@@ -4,16 +4,30 @@ Grundsatz: Es gibt genau EINE geheime Umgebungsvariable (MAILNEXT_HAUPTSCHLUESSE
 Alles andere hat einen festen Standardwert und steht danach in der Datenbank
 (Tabelle einstellung), gepflegt über die Betreiber-Oberfläche."""
 import os
+import re
 from pathlib import Path
 
 HAUPTSCHLUESSEL_MIN_LAENGE = 32
 
 
-def version() -> str:
+def _version_lesen(pfad=None) -> str:
+    """Einzige Quelle der Versionsangabe ist die Datei VERSION im Repo-Wurzelverzeichnis (v0.9.8, catrin 30.11.2026). Fehlt sie oder ist sie ungueltig, startet der
+    Dienst bewusst NICHT (laute Meldung statt einer stillschweigend falschen oder 'unbekannten' Version in /health und /api/version)."""
+    pfad = Path(pfad) if pfad else Path(__file__).with_name("VERSION")
     try:
-        return (Path(__file__).with_name("VERSION")).read_text(encoding="utf-8").strip()
-    except OSError:
-        return "unbekannt"
+        wert = pfad.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise RuntimeError("Versionsdatei %s fehlt oder ist nicht lesbar (%s)" % (pfad, exc.__class__.__name__)) from exc
+    if not re.fullmatch(r"\d+\.\d+\.\d+", wert):
+        raise RuntimeError("Versionsdatei %s ist ungueltig (erwartet x.y.z)" % pfad)
+    return wert
+
+
+VERSION = _version_lesen()
+
+
+def version() -> str:
+    return VERSION
 
 
 def daten_verzeichnis() -> Path:
