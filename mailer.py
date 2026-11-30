@@ -4,10 +4,16 @@ Modi (je Mandant, mandanten.versandmodus):
 - aus:   es wird nichts gesendet; das Ergebnis lautet 'aus'.
 - datei: die Mail wird als .eml unter <Daten>/ausgang/<slug>/ abgelegt (Test auf dem Pi, Dateien werden nach 7 Tagen gelöscht).
 - smtp:  Versand über das SMTP-Konto des Mandanten (verschlüsselt gespeichert). Fehlt etwas, wird nichts gesendet.
+- graph:  Versand über Microsoft Graph (HTTPS, Anwendungsberechtigung Mail.Send, Zugriffstoken per Client-Credentials, Zwischenspeicher im Arbeitsspeicher). Die Mail geht als
+  vollstaendige MIME-Nachricht (alle Kopfzeilen inkl. List-Unsubscribe/One-Click bleiben, anders als beim JSON-Weg, der nur x-Kopfzeilen kennt).
 Kein Tracking-Pixel, Links bleiben unverändert."""
+import base64
+import hashlib
 import html
+import json
 import logging
 import os
+import re
 import secrets
 import smtplib
 import ssl
@@ -16,12 +22,20 @@ import time
 from email.message import EmailMessage
 from email.utils import format_datetime, formataddr, make_msgid
 from datetime import datetime, timezone
+from urllib.parse import quote
+
+import requests
 
 import config
 import mandanten
 
 LOG = logging.getLogger("mailnext.mailer")
 AUFBEWAHRUNG_DATEI_TAGE = 7
+GRAPH_TOKEN_URL = "https://login.microsoftonline.com/%s/oauth2/v2.0/token"
+GRAPH_SENDEN_URL = "https://graph.microsoft.com/v1.0/users/%s/sendMail"
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+GRAPH_TIMEOUT = 20
+GRAPH_TOKEN_PUFFER = 300                      # Sekunden vor Ablauf wird neu geholt
 
 
 def _basis(mandant: dict) -> str:
@@ -144,6 +158,132 @@ def letzter_fehlertyp() -> str | None:
     return getattr(_LETZTER, "typ", None)
 
 
+# ----- Microsoft Graph (v0.10.0) -----
+
+class GraphTokenFehler(Exception):
+    """Token konnte nicht geholt werden; ``typ`` ist ein kurzer, unbedenklicher Code (nie Geheimnis, Token, Adresse oder Servertext)."""
+
+    def __init__(self, typ: str):
+        super().__init__(typ)
+        self.typ = typ
+
+
+_TOKEN_CACHE: dict = {}                       # mandant_id -> (Token, Ablauf als Unix-Zeit, Fingerabdruck der Zugangsdaten); nur im Arbeitsspeicher
+_TOKEN_SPERRE = threading.Lock()
+_MS_CODE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_AADSTS = re.compile(r"AADSTS\d{4,7}")
+
+
+def graph_cache_leeren(mandant_id: int | None = None) -> None:
+    with _TOKEN_SPERRE:
+        if mandant_id is None:
+            _TOKEN_CACHE.clear()
+        else:
+            _TOKEN_CACHE.pop(int(mandant_id), None)
+
+
+def _graph_token(mandant_id: int, z: dict, neu: bool = False) -> tuple[str, float]:
+    """Zugriffstoken per Client-Credentials (Scope https://graph.microsoft.com/.default). Zwischenspeicher je Firma, Erneuerung 5 Minuten vor Ablauf; geaenderte
+    Zugangsdaten (Fingerabdruck) oder ``neu`` verwerfen ihn. Gibt (Token, Ablaufzeit) zurueck, wirft ``GraphTokenFehler``."""
+    abdruck = hashlib.sha256("\x00".join((z["graph_tenant"], z["graph_client_id"], z["graph_client_geheimnis"])).encode("utf-8")).hexdigest()
+    with _TOKEN_SPERRE:
+        jetzt = time.time()
+        gemerkt = _TOKEN_CACHE.get(int(mandant_id))
+        if gemerkt and not neu and gemerkt[2] == abdruck and gemerkt[1] - GRAPH_TOKEN_PUFFER > jetzt:
+            return gemerkt[0], gemerkt[1]
+        try:
+            antwort = requests.post(GRAPH_TOKEN_URL % z["graph_tenant"], data={"grant_type": "client_credentials", "client_id": z["graph_client_id"],
+                                                                                   "client_secret": z["graph_client_geheimnis"], "scope": GRAPH_SCOPE}, timeout=GRAPH_TIMEOUT)
+        except requests.RequestException as exc:
+            raise GraphTokenFehler("GraphToken-" + fehler_kurz(exc)) from None
+        try:
+            daten = antwort.json()
+        except ValueError:
+            daten = {}
+        if not isinstance(daten, dict):
+            daten = {}
+        if antwort.status_code != 200 or not isinstance(daten.get("access_token"), str) or not daten["access_token"]:
+            code = daten.get("error") if isinstance(daten.get("error"), str) and _MS_CODE.match(daten["error"]) else None
+            nummer = _AADSTS.search(str(daten.get("error_description") or ""))
+            raise GraphTokenFehler("GraphToken%d%s%s" % (antwort.status_code, ":" + code if code else "", ":" + nummer.group(0) if nummer else ""))
+        try:
+            gueltig = int(daten.get("expires_in"))
+        except (TypeError, ValueError):
+            gueltig = 3599
+        ablauf = jetzt + max(60, gueltig)
+        _TOKEN_CACHE[int(mandant_id)] = (daten["access_token"], ablauf, abdruck)
+        return daten["access_token"], ablauf
+
+
+#: Fehlercodes von Graph/Exchange, die eine ungueltige Empfaengeradresse meinen (dauerhaft unzustellbar); alles andere ist ein wiederholbarer 'fehler'
+_GRAPH_EMPFAENGER_CODES = {"ErrorInvalidRecipients", "ErrorRecipientNotFound", "ErrorInvalidSmtpAddress", "ErrorInvalidRecipient"}
+
+
+def _senden_graph(mandant: dict, an: str, betreff: str, text: str, html_text: str, header: dict | None) -> str:
+    """Eine Mail ueber Graph: POST /users/<Postfach>/sendMail mit der vollstaendigen MIME-Nachricht (Content-Type text/plain, base64). Erfolg = 202.
+    Bei 401 wird EINMAL ein neues Token geholt und wiederholt. Gibt dieselben Ergebnisse wie ``senden`` zurueck; Adresse, Servertext, Token und Geheimnis
+    gehen nie in Log oder Fehlertyp (nur ``GraphHTTP<Status>[:<Fehlercode>]`` bzw. ``GraphToken...``)."""
+    z = mandanten.graph_lesen(mandant["id"])
+    if not all(z.get(f) for f in mandanten.GRAPH_FELDER):
+        return "konfiguration_fehlt"
+    roh = base64.b64encode(bytes(_nachricht(mandant, an, betreff, text, html_text, header))).decode("ascii")
+    url = GRAPH_SENDEN_URL % quote(z["graph_benutzer"], safe="@")
+    antwort = None
+    for versuch in (0, 1):
+        try:
+            token, _ablauf = _graph_token(mandant["id"], z, neu=bool(versuch))
+        except GraphTokenFehler as exc:
+            _LETZTER.typ = exc.typ
+            LOG.warning("Mailversand fehlgeschlagen (Mandant %s, %s)", mandant["slug"], exc.typ)
+            return "fehler"
+        try:
+            antwort = requests.post(url, headers={"Authorization": "Bearer " + token, "Content-Type": "text/plain"}, data=roh, timeout=GRAPH_TIMEOUT)
+        except requests.RequestException as exc:
+            _LETZTER.typ = fehler_kurz(exc)
+            LOG.warning("Mailversand fehlgeschlagen (Mandant %s, %s)", mandant["slug"], _LETZTER.typ)
+            return "fehler"
+        if antwort.status_code == 401 and versuch == 0:
+            continue
+        break
+    if antwort.status_code == 202:
+        return "gesendet"
+    try:
+        daten = antwort.json()
+    except ValueError:
+        daten = {}
+    fehler = daten.get("error") if isinstance(daten, dict) and isinstance(daten.get("error"), dict) else {}
+    code = fehler.get("code") if isinstance(fehler.get("code"), str) and _MS_CODE.match(fehler["code"]) else None
+    if antwort.status_code == 400 and code in _GRAPH_EMPFAENGER_CODES:
+        return "abgelehnt"
+    _LETZTER.typ = "GraphHTTP%d%s" % (antwort.status_code, ":" + code if code else "")
+    LOG.warning("Mailversand fehlgeschlagen (Mandant %s, %s)", mandant["slug"], _LETZTER.typ)
+    return "fehler"
+
+
+def graph_pruefen(mandant: dict) -> dict:
+    """'Verbindung pruefen' (ohne Mail): holt ein frisches Token und liest seine Berechtigungen (Rollen) aus. Postfach und Zugriffsrichtlinie lassen sich ohne Senden nicht pruefen
+    (dafuer waere eine weitere Leseberechtigung noetig). Das Token selbst wird nie zurueckgegeben."""
+    z = mandanten.graph_lesen(mandant["id"])
+    fehlt = [f for f in mandanten.GRAPH_FELDER if not z.get(f)]
+    if fehlt:
+        return {"ok": False, "token": False, "mail_send": None, "fehler": "konfiguration_fehlt", "fehlt": fehlt}
+    try:
+        token, ablauf = _graph_token(mandant["id"], z, neu=True)
+    except GraphTokenFehler as exc:
+        return {"ok": False, "token": False, "mail_send": None, "fehler": exc.typ}
+    rollen = None
+    try:
+        teile = token.split(".")
+        nutzdaten = json.loads(base64.urlsafe_b64decode(teile[1] + "=" * (-len(teile[1]) % 4)).decode("utf-8"))
+        roh = nutzdaten.get("roles")
+        rollen = [r for r in roh if isinstance(r, str)] if isinstance(roh, list) else []
+    except (IndexError, ValueError, UnicodeDecodeError, TypeError):
+        rollen = None
+    mail_send = None if rollen is None else "Mail.Send" in rollen
+    return {"ok": mail_send is True, "token": True, "mail_send": mail_send, "rollen": rollen, "laeuft_ab_in": int(max(0, ablauf - time.time())),
+            "fehler": None if mail_send is not False else "Mail.Send fehlt"}
+
+
 def senden(mandant: dict, an: str, betreff: str, text: str, html_text: str, header: dict | None = None) -> str:
     """Gibt 'aus' | 'datei' | 'gesendet' | 'abgelehnt' | 'absender_fehlt' | 'konfiguration_fehlt' | 'fehler' zurück. Wirft nie; Adressen werden nicht protokolliert."""
     _LETZTER.typ = None
@@ -153,6 +293,8 @@ def senden(mandant: dict, an: str, betreff: str, text: str, html_text: str, head
     if not mandant["design"]["absender_adresse"]:
         return "absender_fehlt"
     try:
+        if modus == "graph":
+            return _senden_graph(mandant, an, betreff, text, html_text, header)
         nachricht = _nachricht(mandant, an, betreff, text, html_text, header)
         if modus == "datei":
             verz = config.ausgang_verzeichnis() / mandant["slug"]

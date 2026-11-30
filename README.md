@@ -94,7 +94,7 @@ Rechtlich offen (catrin/Irony): Vertragslage mit Anthropic und 14 Tage Ankündig
 - Jede Mail: Text und HTML im Mandantendesign, persönlicher Einstellungs- und Abmeldelink, `List-Unsubscribe` mit One-Click, kein Tracking.
 
 ## Versand
-Standard je Mandant: `aus` (es geht keine Mail hinaus). `datei`: Mails landen als .eml unter `<Daten>/ausgang/<slug>/` (Test auf dem Pi, 7 Tage). `smtp`: über das SMTP-Konto des Mandanten.
+Standard je Mandant: `aus` (es geht keine Mail hinaus). `datei`: Mails landen als .eml unter `<Daten>/ausgang/<slug>/` (Test auf dem Pi, 7 Tage). `smtp`: über das SMTP-Konto des Mandanten. `graph` (ab 0.10.0): über Microsoft Graph (HTTPS, Anwendungsberechtigung Mail.Send, Client-Credentials); je Firma Tenant-ID, Client-ID, Client-Zugangsschlüssel (verschlüsselt, nie angezeigt) und Postfach; die Mail geht als vollständige MIME-Nachricht, damit List-Unsubscribe und One-Click erhalten bleiben (das JSON-Format von Graph erlaubt nur x-Kopfzeilen). Das Token liegt nur im Arbeitsspeicher (Erneuerung 5 Minuten vor Ablauf, einmaliger Neuversuch bei 401); Fehler nur als `GraphToken<Status>[:<Code>]` bzw. `GraphHTTP<Status>[:<Code>]`, nie Adresse, Servertext, Token oder Schlüssel. „Verbindung prüfen“ (Oberfläche oder `python manage.py graph-pruefen <slug>`) holt ein Token und prüft die Rolle Mail.Send, ohne Mail. Einrichtung im Azure-Portal: docs/azure-graph-einrichtung.md.
 
 ## Kommandozeile (Einrichtung und Tests)
 `python manage.py` – Mandant anlegen, Design ändern, Einwilligungstext anlegen, Versandmodus aus/datei, Liste, Abonnenten, Import (siehe Kopf der Datei). Ab 0.5.0 auch der Versand:

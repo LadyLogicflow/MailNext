@@ -13,6 +13,7 @@ import db
 import import_csv
 import ki
 import layout
+import mailer
 import mandanten
 import newsletter
 from mandanten import Ungueltig
@@ -183,7 +184,20 @@ def versand(mandant_id):
     except Ungueltig as exc:
         return _fehler(str(exc))
     _audit("versand_geaendert", "mandant=%s felder=%s" % (m["slug"], ",".join(sorted(d))))          # nur die Namen der Felder, nie Werte
+    mailer.graph_cache_leeren(mandant_id)                                                            # geaenderte Zugangsdaten: Token neu holen
     return jsonify(zustand)
+
+
+@bp.post("/mandanten/<int:mandant_id>/versand/graph-pruefen")
+@betreiber_auth.betreiber_pflicht
+def graph_pruefen(mandant_id):
+    """'Verbindung pruefen' fuer Microsoft Graph (v0.10.0): holt ein Token und liest die Berechtigungen aus, sendet KEINE Mail. Antwort ohne Token und ohne Geheimnis."""
+    m = _mandant_oder_404(mandant_id)
+    if m is None:
+        return jsonify({"error": "nicht_gefunden"}), 404
+    ergebnis = mailer.graph_pruefen(m)
+    _audit("graph_geprueft", "mandant=%s ok=%s" % (m["slug"], str(bool(ergebnis.get("ok"))).lower()))
+    return jsonify(ergebnis)
 
 
 @bp.get("/mandanten/<int:mandant_id>/abonnenten")

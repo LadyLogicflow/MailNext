@@ -29,8 +29,10 @@ STANDARD_DESIGN = {
 LOGO_BREITEN = {"klein": 200, "mittel": 400, "gross": 600}
 ERLAUBT = set(STANDARD_DESIGN)
 
-VERSANDMODI = ("aus", "datei", "smtp")
+VERSANDMODI = ("aus", "datei", "smtp", "graph")
 SMTP_FELDER = ("smtp_host", "smtp_port", "smtp_benutzer", "smtp_passwort", "smtp_verschluesselung")
+#: Microsoft Graph (v0.10.0): Verzeichnis-ID (Tenant), Anwendungs-ID (Client), Client-Zugangsschluessel (geheim), Postfach, aus dem gesendet wird
+GRAPH_FELDER = ("graph_tenant", "graph_client_id", "graph_client_geheimnis", "graph_benutzer")
 
 
 class Ungueltig(ValueError):
@@ -215,7 +217,7 @@ def _schluessel(mandant_id: int, feld: str) -> str:
 
 
 def versandmodus(mandant_id: int) -> str:
-    """'aus' (Standard: nichts wird versendet), 'datei' (Mails landen als .eml im Ausgang, für Tests) oder 'smtp'."""
+    """'aus' (Standard: nichts wird versendet), 'datei' (Mails landen als .eml im Ausgang, für Tests), 'smtp' oder 'graph' (Microsoft Graph)."""
     modus = einstellungen.lesen(_schluessel(mandant_id, "versandmodus"), "aus")
     return modus if modus in VERSANDMODI else "aus"
 
@@ -226,11 +228,11 @@ def versand_setzen(mandant_id: int, eingabe: dict, akteur: str) -> dict:
         raise Ungueltig("Firma nicht gefunden")
     if not isinstance(eingabe, dict):
         raise Ungueltig("Objekt erwartet")
-    fremd = set(eingabe) - set(SMTP_FELDER) - {"versandmodus"}
+    fremd = set(eingabe) - set(SMTP_FELDER) - set(GRAPH_FELDER) - {"versandmodus"}
     if fremd:
         raise Ungueltig("Unbekannte Felder: %s" % ", ".join(sorted(fremd)))
     if "versandmodus" in eingabe and eingabe["versandmodus"] not in VERSANDMODI:
-        raise Ungueltig("versandmodus muss aus, datei oder smtp sein")
+        raise Ungueltig("versandmodus muss aus, datei, smtp oder graph sein")
     if "smtp_port" in eingabe:
         try:
             if not 1 <= int(eingabe["smtp_port"]) <= 65535:
@@ -241,6 +243,21 @@ def versand_setzen(mandant_id: int, eingabe: dict, akteur: str) -> dict:
         raise Ungueltig("smtp_verschluesselung muss ssl oder starttls sein")
     if "smtp_host" in eingabe and not re.match(r"^[A-Za-z0-9.-]{1,253}$", str(eingabe["smtp_host"])):
         raise Ungueltig("smtp_host ist ungültig")
+    if "graph_tenant" in eingabe and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", str(eingabe["graph_tenant"]).strip()):
+        raise Ungueltig("graph_tenant muss die Verzeichnis-ID (Tenant-ID) oder eine Domain sein")
+    if "graph_client_id" in eingabe and not re.fullmatch(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}", str(eingabe["graph_client_id"]).strip()):
+        raise Ungueltig("graph_client_id muss eine Anwendungs-ID (GUID) sein")
+    if "graph_benutzer" in eingabe and not re.fullmatch(r"[^@\s]{1,128}@[A-Za-z0-9.-]{1,253}", str(eingabe["graph_benutzer"]).strip()):
+        raise Ungueltig("graph_benutzer muss eine E-Mail-Adresse sein")
+    if "graph_client_geheimnis" in eingabe and not 1 <= len(str(eingabe["graph_client_geheimnis"]).strip()) <= 512:
+        raise Ungueltig("graph_client_geheimnis ist leer oder zu lang")
+    for feld in GRAPH_FELDER:                                                    # Leerzeichen am Rand (Einfuegen aus der Zwischenablage) gehoeren nie zum Wert
+        if feld in eingabe:
+            eingabe[feld] = str(eingabe[feld]).strip()
+    if eingabe.get("versandmodus") == "graph":
+        vorhanden = {f for f in GRAPH_FELDER if einstellungen.ist_gesetzt(_schluessel(mandant_id, f))} | set(eingabe)
+        if not set(GRAPH_FELDER) <= vorhanden or not lesen(mandant_id)["design"]["absender_adresse"]:
+            raise Ungueltig("graph erst möglich, wenn Tenant-ID, Client-ID, Client-Zugangsschlüssel, Postfach und die Absenderadresse im Design gesetzt sind")
     if eingabe.get("versandmodus") == "smtp":
         vorhanden = {f for f in SMTP_FELDER if einstellungen.ist_gesetzt(_schluessel(mandant_id, f))} | set(eingabe)
         fehlt = [f for f in ("smtp_host", "smtp_port", "smtp_benutzer", "smtp_passwort", "smtp_verschluesselung") if f not in vorhanden]
@@ -254,8 +271,14 @@ def versand_setzen(mandant_id: int, eingabe: dict, akteur: str) -> dict:
 def versand_zustand(mandant_id: int) -> dict:
     """Nur Zustände, nie Werte: welche Felder gesetzt sind."""
     return {"versandmodus": versandmodus(mandant_id),
-            "gesetzt": {f: einstellungen.ist_gesetzt(_schluessel(mandant_id, f)) for f in SMTP_FELDER}}
+            "gesetzt": {f: einstellungen.ist_gesetzt(_schluessel(mandant_id, f)) for f in SMTP_FELDER},
+            "graph_gesetzt": {f: einstellungen.ist_gesetzt(_schluessel(mandant_id, f)) for f in GRAPH_FELDER}}
 
 
 def versand_lesen(mandant_id: int) -> dict:
     return {f: einstellungen.lesen(_schluessel(mandant_id, f)) for f in SMTP_FELDER}
+
+
+def graph_lesen(mandant_id: int) -> dict:
+    """Die vier Graph-Felder im Klartext (nur fuer den Versand im Speicher, nie nach aussen)."""
+    return {f: einstellungen.lesen(_schluessel(mandant_id, f)) for f in GRAPH_FELDER}

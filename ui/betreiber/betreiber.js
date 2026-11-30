@@ -1131,6 +1131,20 @@ function renderMandantDetails(m, abschnitt = 'allgemein') {
 }
 
 // Versand (Schritt 3)
+// Klartext zum Ergebnis von "Verbindung pruefen" (Graph): der Code stammt vom Backend (nie Token oder Geheimnis).
+function graphPruefText(r) {
+    if (r.ok) return '✓ In Ordnung: Anmeldung bei Microsoft erfolgreich, Berechtigung Mail.Send vorhanden. Das Postfach selbst wird erst beim ersten Senden geprüft.';
+    const f = String(r.fehler || '');
+    if (f === 'konfiguration_fehlt') return 'Es fehlen noch Angaben (' + (r.fehlt || []).join(', ') + '). Bitte ausfüllen und speichern.';
+    if (f === 'Mail.Send fehlt') return 'Anmeldung erfolgreich, aber die Anwendungsberechtigung Mail.Send fehlt oder der Administrator hat ihr nicht zugestimmt (Azure-Portal: API-Berechtigungen > Administratorzustimmung).';
+    if (r.mail_send === null && r.token) return 'Anmeldung erfolgreich, die Berechtigungen des Tokens ließen sich nicht lesen. Eine Testmail zeigt, ob das Senden klappt.';
+    if (f.includes('invalid_client') || f.includes('AADSTS7000215')) return 'Microsoft lehnt den Client-Zugangsschlüssel ab (falsch, abgelaufen oder die Schlüssel-ID statt des Wertes eingetragen). Code: ' + f;
+    if (f.includes('AADSTS90002') || f.includes('AADSTS900023')) return 'Die Verzeichnis-ID (Tenant) ist Microsoft unbekannt. Code: ' + f;
+    if (f.includes('AADSTS700016')) return 'Die Anwendungs-ID (Client) ist im Verzeichnis unbekannt. Code: ' + f;
+    if (f.startsWith('GraphToken-')) return 'Microsoft ist nicht erreichbar (' + f.slice('GraphToken-'.length) + '). Netzwerk oder Firewall prüfen.';
+    return 'Die Prüfung ist fehlgeschlagen. Code: ' + (f || 'unbekannt');
+}
+
 async function renderVersand(m) {
     const main = document.getElementById('main');
     const card = document.createElement('div');
@@ -1155,7 +1169,8 @@ async function renderVersand(m) {
     const modusLabel = document.createElement('label');
     modusLabel.textContent = 'Versandmodus';
     modusGroup.appendChild(modusLabel);
-    ['aus', 'datei', 'smtp'].forEach(mode => {
+    const MODUS_NAMEN = {aus: 'AUS', datei: 'DATEI', smtp: 'SMTP', graph: 'MICROSOFT 365 (GRAPH)'};
+    ['aus', 'datei', 'smtp', 'graph'].forEach(mode => {
         const lbl = document.createElement('label');
         lbl.style.display = 'block';
         lbl.style.marginBottom = '0.5rem';
@@ -1164,11 +1179,9 @@ async function renderVersand(m) {
         radio.name = 'versandmodus';
         radio.value = mode;
         radio.checked = m.versand.versandmodus === mode;
-        radio.addEventListener('change', () => {
-            document.getElementById('smtp-fields').style.display = mode === 'smtp' ? '' : 'none';
-        });
+        radio.addEventListener('change', () => versandFelderAnpassen(mode));
         lbl.appendChild(radio);
-        lbl.appendChild(document.createTextNode(' ' + mode.toUpperCase()));
+        lbl.appendChild(document.createTextNode(' ' + MODUS_NAMEN[mode]));
         modusGroup.appendChild(lbl);
     });
     form.appendChild(modusGroup);
@@ -1220,6 +1233,75 @@ async function renderVersand(m) {
     smtpDiv.appendChild(verschlGroup);
     form.appendChild(smtpDiv);
 
+    // Microsoft 365 (Graph), v0.10.0: Tenant-ID, Client-ID, Client-Zugangsschluessel, Postfach; "Verbindung pruefen" sendet keine Mail
+    const graphDiv = document.createElement('div');
+    graphDiv.id = 'graph-fields';                                                    // einspaltig (vier Felder mit langen Kennungen)
+    graphDiv.style.display = m.versand.versandmodus === 'graph' ? '' : 'none';
+    const graphHinweis = document.createElement('p');
+    graphHinweis.className = 'hinweis';
+    graphHinweis.textContent = 'Versand über Microsoft Graph (Anwendungsberechtigung Mail.Send). Die Einrichtung im Azure-Portal steht in docs/azure-graph-einrichtung.md. Der Client-Zugangsschlüssel wird verschlüsselt gespeichert und nie angezeigt; er läuft bei Microsoft nach höchstens 24 Monaten ab.';
+    graphDiv.appendChild(graphHinweis);
+    [
+        {id: 'graph_tenant', label: 'Verzeichnis-ID (Tenant)', type: 'text', placeholder: '00000000-0000-0000-0000-000000000000'},
+        {id: 'graph_client_id', label: 'Anwendungs-ID (Client)', type: 'text', placeholder: '00000000-0000-0000-0000-000000000000'},
+        {id: 'graph_client_geheimnis', label: 'Client-Zugangsschlüssel', type: 'password'},
+        {id: 'graph_benutzer', label: 'Postfach (Absender)', type: 'text', placeholder: 'direktion@hilo-neuss.de'},
+    ].forEach(f => {
+        const g = document.createElement('div');
+        g.className = 'form-group';
+        const l = document.createElement('label');
+        l.textContent = f.label + ((m.versand.graph_gesetzt || {})[f.id] ? ' (gesetzt)' : '');
+        l.htmlFor = f.id;
+        g.appendChild(l);
+        const i = document.createElement('input');
+        i.type = f.type;
+        i.id = f.id;
+        i.autocomplete = f.type === 'password' ? 'new-password' : 'off';
+        if (f.placeholder) i.placeholder = f.placeholder;
+        g.appendChild(i);
+        graphDiv.appendChild(g);
+    });
+    const pruefGruppe = document.createElement('div');
+    pruefGruppe.className = 'form-group';
+    const pruefBtn = document.createElement('button');
+    pruefBtn.type = 'button';
+    pruefBtn.id = 'graph-pruefen';
+    pruefBtn.className = 'btn btn-secondary';
+    pruefBtn.textContent = 'Verbindung prüfen';
+    const pruefHinweis = document.createElement('p');
+    pruefHinweis.className = 'hinweis';
+    pruefHinweis.textContent = 'Prüft die gespeicherten Zugangsdaten (erst speichern): holt ein Token und prüft die Berechtigung Mail.Send. Es wird keine Mail gesendet.';
+    const pruefErgebnis = document.createElement('p');
+    pruefErgebnis.id = 'graph-pruef-ergebnis';
+    pruefErgebnis.setAttribute('role', 'status');
+    pruefErgebnis.style.overflowWrap = 'anywhere';                                  // lange Fehlercodes duerfen am Handy nicht ueber den Rand laufen
+    pruefBtn.addEventListener('click', async () => {
+        pruefBtn.disabled = true;
+        pruefErgebnis.className = '';
+        pruefErgebnis.textContent = 'Prüfe …';
+        try {
+            const r = await apiCall(`/mandanten/${m.id}/versand/graph-pruefen`, {method: 'POST'});
+            pruefErgebnis.textContent = graphPruefText(r);
+            pruefErgebnis.className = r.ok ? 'hinweis' : 'error';
+            pruefErgebnis.style.fontWeight = r.ok ? '700' : '';
+        } catch (err) {
+            pruefErgebnis.textContent = err.message;
+            pruefErgebnis.className = 'error';
+        } finally {
+            pruefBtn.disabled = false;
+        }
+    });
+    pruefGruppe.appendChild(pruefBtn);
+    pruefGruppe.appendChild(pruefHinweis);
+    pruefGruppe.appendChild(pruefErgebnis);
+    graphDiv.appendChild(pruefGruppe);
+    form.appendChild(graphDiv);
+
+    function versandFelderAnpassen(mode) {
+        smtpDiv.style.display = mode === 'smtp' ? '' : 'none';
+        graphDiv.style.display = mode === 'graph' ? '' : 'none';
+    }
+
     // Submit
     const actions = document.createElement('div');
     actions.className = 'form-actions';
@@ -1239,6 +1321,12 @@ async function renderVersand(m) {
             ['smtp_host', 'smtp_port', 'smtp_benutzer', 'smtp_passwort', 'smtp_verschluesselung'].forEach(f => {
                 const val = document.getElementById(f).value.trim();
                 if (val) body[f] = f === 'smtp_port' ? parseInt(val) : val;
+            });
+        }
+        if (modus === 'graph') {
+            ['graph_tenant', 'graph_client_id', 'graph_client_geheimnis', 'graph_benutzer'].forEach(f => {
+                const val = graphDiv.querySelector('#' + f).value.trim();
+                if (val) body[f] = val;
             });
         }
         submitBtn.disabled = true;

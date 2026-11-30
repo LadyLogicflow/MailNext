@@ -6,6 +6,9 @@
     python manage.py versand <slug> aus|datei            (smtp nur über die Betreiber-Schnittstelle, Passwörter nie in der Kommandozeile)
     python manage.py smtp <slug> <host> <port> <benutzer> ssl|starttls   (SMTP-Konto des Mandanten; das Passwort wird am Terminal ohne Anzeige abgefragt; schaltet den Versandmodus auf smtp,
                                                          setzt die Absenderadresse im Design voraus)
+    python manage.py graph <slug> <tenant-id> <client-id> <postfach>   (Microsoft Graph: der Client-Zugangsschlüssel wird am Terminal ohne Anzeige abgefragt; schaltet den Versandmodus
+                                                         auf graph, setzt die Absenderadresse im Design voraus)
+    python manage.py graph-pruefen <slug>                (holt ein Token und prüft die Berechtigung Mail.Send, sendet keine Mail)
     python manage.py echtversand <slug> ja|nein         (Echtversand an Abonnenten für diesen Mandanten freigeben oder sperren)
     python manage.py versand-rate <slug> <1-600>        (Mails pro Stunde, Standard 100)
     python manage.py entwurf <slug> <datei> [ziel=testliste|abonnenten] [segment=<datei.json>]
@@ -111,6 +114,21 @@ def _versand_befehl(befehl: str, rest: list) -> int | None:
                                            "smtp_passwort": passwort, "versandmodus": "smtp"}, "manage")
         db.audit("manage", "versand_geaendert", "mandant=%s smtp versandmodus=smtp" % m["slug"])            # nie das Passwort
         print("SMTP-Konto von %s gespeichert (verschlüsselt), Versandmodus: smtp" % m["slug"])
+    elif befehl == "graph" and len(rest) == 4:
+        import getpass
+        m = _mandant(rest[0])
+        geheimnis = getpass.getpass("Client-Zugangsschlüssel (keine Anzeige): ").strip()
+        mandanten.versand_setzen(m["id"], {"graph_tenant": rest[1], "graph_client_id": rest[2], "graph_benutzer": rest[3], "graph_client_geheimnis": geheimnis,
+                                           "versandmodus": "graph"}, "manage")
+        db.audit("manage", "versand_geaendert", "mandant=%s versandmodus=graph" % m["slug"])            # nie die Werte
+        print("Graph-Zugang von %s gespeichert (verschlüsselt), Versandmodus: graph" % m["slug"])
+    elif befehl == "graph-pruefen" and len(rest) == 1:
+        import mailer
+        m = _mandant(rest[0])
+        erg = mailer.graph_pruefen(m)
+        db.audit("manage", "graph_geprueft", "mandant=%s ok=%s" % (m["slug"], str(bool(erg.get("ok"))).lower()))
+        print("Token: %s | Mail.Send: %s | Fehler: %s" % ("ja" if erg.get("token") else "nein", {True: "ja", False: "NEIN", None: "unbekannt"}[erg.get("mail_send")], erg.get("fehler") or "keiner"))
+        return 0 if erg.get("ok") else 1
     elif befehl == "echtversand" and len(rest) == 2 and rest[1] in ("ja", "nein"):
         m = _mandant(rest[0])
         newsletter.echtversand_setzen(m["id"], rest[1] == "ja", "manage")
@@ -212,7 +230,7 @@ def main(argv: list) -> int:
             print("KI-Textverbesserung für %s: %s" % (m_["slug"], rest[1]))
         elif befehl == "import" and len(rest) >= 3:
             return _import(rest)
-        elif befehl in ("smtp", "echtversand", "versand-rate", "entwurf", "testmail", "freigeben") and (ergebnis := _versand_befehl(befehl, rest)) is not None:
+        elif befehl in ("smtp", "graph", "graph-pruefen", "echtversand", "versand-rate", "entwurf", "testmail", "freigeben") and (ergebnis := _versand_befehl(befehl, rest)) is not None:
             return ergebnis
         else:
             print(__doc__)
