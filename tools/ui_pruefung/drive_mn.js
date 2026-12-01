@@ -555,6 +555,34 @@ async function main() {
       out.schritte.push({op, zustand: sicht(vor)});
     }
   }
+  if (arg.szenario === 'echtversand') {
+    await klick('Versand');
+    await sleep(900);
+    const sicht = (vor) => {
+      const sw = doc.getElementById('echtversand-schalter');
+      const fe = doc.getElementById('echtversand-fehler');
+      return {
+        box: !!doc.getElementById('echtversand-box'),
+        ladefehler: doc.getElementById('echtversand-ladefehler') ? doc.getElementById('echtversand-ladefehler').textContent : null,
+        status: doc.getElementById('echtversand-status') ? doc.getElementById('echtversand-status').textContent : null,
+        hinweis: doc.getElementById('echtversand-hinweis') ? doc.getElementById('echtversand-hinweis').textContent : null,
+        schalter: sw ? {text: sw.textContent, gesperrt: sw.disabled} : null,
+        fehler: fe && !fe.classList.contains('hidden') ? fe.textContent : null,
+        toast: toastText(),
+        alerts: alerts.slice(),
+        requests: requests.slice(vor).filter(r => r.p.endsWith('/echtversand')).map(r => ({m: r.m, s: r.s, body: r.body === undefined ? null : r.body})),
+      };
+    };
+    out.start = sicht(0);
+    out.schritte = [];
+    for (const op of arg.ops || []) {
+      const vor = requests.length; alerts.length = 0;
+      if (op.op === 'ablehnen') win.__bestaetigen = false;
+      if (op.op === 'bestaetigen') win.__bestaetigen = true;
+      if (op.op === 'klick') { doc.getElementById('echtversand-schalter').click(); await sleep(op.warte || 900); }
+      out.schritte.push({op, zustand: sicht(vor)});
+    }
+  }
   if (arg.szenario === 'tagauswahl') {
     await klick('Newsletter');
     await sleep(800);

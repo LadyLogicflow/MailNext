@@ -1353,6 +1353,7 @@ async function renderVersand(m) {
     main.appendChild(card);
 
     await renderVersandRate(m, raster);
+    await renderEchtversand(m, raster);
 }
 
 // Versandrate: Mails pro Stunde (GET/PUT /mandanten/<id>/versand-rate, Standard und Bereich kommen aus der GET-Antwort)
@@ -1445,6 +1446,88 @@ async function renderVersandRate(m, card) {
             speichern.disabled = false;
         }
     });
+}
+
+// Echtversand an Abonnenten freigeben oder sperren (GET/PUT /mandanten/<id>/echtversand, Standard: gesperrt). Die Pflichtangaben
+// im Design (wie PFLICHTANGABEN in newsletter.py) muessen fuer die Freigabe eines Newsletters gesetzt sein; hier nur als Hinweis.
+const ECHTVERSAND_PFLICHTANGABEN = [
+    ['impressum_url', 'Impressum-Link'],
+    ['datenschutz_url', 'Datenschutz-Link'],
+    ['firmenangaben', 'Firmenangaben'],
+    ['absender_adresse', 'Absender-Adresse'],
+];
+
+async function renderEchtversand(m, card) {
+    const box = document.createElement('div');
+    box.id = 'echtversand-box';
+    box.className = 'teilkarte';
+    const titel = document.createElement('h3');
+    titel.textContent = 'Echtversand';
+    box.appendChild(titel);
+    card.appendChild(box);
+
+    let stand;
+    try {
+        stand = await apiCall(`/mandanten/${m.id}/echtversand`);
+    } catch (err) {
+        const fehler = document.createElement('div');
+        fehler.className = 'error';
+        fehler.id = 'echtversand-ladefehler';
+        fehler.textContent = 'Echtversand-Stand konnte nicht geladen werden: ' + err.message;
+        box.appendChild(fehler);
+        return;
+    }
+
+    const status = document.createElement('p');
+    status.id = 'echtversand-status';
+    const erklaerung = document.createElement('small');
+    erklaerung.id = 'echtversand-hinweis';
+    const fehlend = ECHTVERSAND_PFLICHTANGABEN.filter(([feld]) => !String((m.design || {})[feld] || '').trim()).map(([, name]) => name);
+    const schalter = document.createElement('button');
+    schalter.type = 'button';
+    schalter.id = 'echtversand-schalter';
+    schalter.className = 'btn btn-primary';
+    const feldFehler = document.createElement('div');
+    feldFehler.id = 'echtversand-fehler';
+    feldFehler.className = 'field-error hidden';
+
+    const anzeigen = (frei) => {
+        status.textContent = frei ? 'Echtversand: freigegeben. Newsletter dürfen an alle bestätigten Abonnenten gehen.' : 'Echtversand: gesperrt. Newsletter an Abonnenten können nicht freigegeben werden; Testmails an die Testliste gehen immer.';
+        status.className = frei ? 'hinweis' : 'error';
+        schalter.textContent = frei ? 'Echtversand sperren' : 'Echtversand freigeben';
+        schalter.dataset.frei = frei ? 'ja' : 'nein';
+        erklaerung.textContent = fehlend.length
+            ? 'Im Design fehlen noch: ' + fehlend.join(', ') + '. Ohne diese Angaben lässt sich kein Newsletter an Abonnenten freigeben.'
+            : 'Die Pflichtangaben im Design sind gesetzt.';
+        erklaerung.className = fehlend.length ? 'field-error' : '';
+    };
+    anzeigen(stand.echtversand_freigegeben === true);
+
+    schalter.addEventListener('click', async () => {
+        const wird = schalter.dataset.frei !== 'ja';
+        const frage = wird
+            ? `Echtversand für „${m.name}“ freigeben? Danach können Newsletter an ECHTE Abonnenten gehen.` + (fehlend.length ? `\n\nHinweis: Im Design fehlen noch: ${fehlend.join(', ')}.` : '')
+            : `Echtversand für „${m.name}“ sperren? Newsletter an Abonnenten lassen sich dann nicht mehr freigeben.`;
+        if (!confirm(frage)) return;
+        schalter.disabled = true;
+        feldFehler.textContent = '';
+        feldFehler.classList.add('hidden');
+        try {
+            const antwort = await apiCall(`/mandanten/${m.id}/echtversand`, {method: 'PUT', body: JSON.stringify({freigegeben: wird})});
+            anzeigen(antwort.echtversand_freigegeben === true);
+            showToast(antwort.echtversand_freigegeben ? 'Echtversand freigegeben' : 'Echtversand gesperrt', 'success');
+        } catch (err) {
+            feldFehler.textContent = err.message;
+            feldFehler.classList.remove('hidden');
+        } finally {
+            schalter.disabled = false;
+        }
+    });
+
+    box.appendChild(status);
+    box.appendChild(erklaerung);
+    box.appendChild(schalter);
+    box.appendChild(feldFehler);
 }
 
 // Einstellungen (global)

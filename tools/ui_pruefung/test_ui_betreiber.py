@@ -1648,6 +1648,63 @@ class TestLayoutV2(MN):
         self.assertEqual(o["schritte"][0]["zustand"]["teilung"], "1:2")                                             # nach dem Neuoeffnen gespeichert
 
 
+class TestEchtversand(MN):
+    """Echtversand freigeben/sperren im Reiter Versand (catrin #21350): Ist-Stand aus GET, Bestaetigung, PUT, Hinweis auf fehlende Pflichtangaben."""
+
+    def ops(self, ops):
+        o = self.node(szenario="echtversand", mandant_name="HILO e. V.", ops=ops)
+        self.assertTrue(o["ok"], o)
+        return o
+
+    def test_standard_ist_gesperrt(self):
+        self.mandant("hilo", "HILO e. V.")
+        s = self.ops([])["start"]
+        self.assertTrue(s["box"])
+        self.assertTrue(s["status"].startswith("Echtversand: gesperrt"))
+        self.assertEqual(s["schalter"], {"text": "Echtversand freigeben", "gesperrt": False})
+        self.assertEqual(s["hinweis"], "Die Pflichtangaben im Design sind gesetzt.")
+        self.assertEqual([(r["m"], r["s"]) for r in s["requests"]], [("GET", 200)])
+
+    def test_fehlende_pflichtangaben_werden_benannt(self):
+        self.mandant("hilo", "HILO e. V.", impressum_url="", firmenangaben="")
+        s = self.ops([])["start"]
+        self.assertEqual(s["hinweis"], "Im Design fehlen noch: Impressum-Link, Firmenangaben. Ohne diese Angaben lässt sich kein Newsletter an Abonnenten freigeben.")
+        z = self.ops([{"op": "klick"}])["schritte"][0]["zustand"]
+        self.assertIn("Hinweis: Im Design fehlen noch: Impressum-Link, Firmenangaben.", z["alerts"][0])
+
+    def test_freigeben_fragt_nach_sendet_put_und_zeigt_neuen_stand(self):
+        import newsletter
+        m = self.mandant("hilo", "HILO e. V.")
+        o = self.ops([{"op": "klick"}])
+        z = o["schritte"][0]["zustand"]
+        self.assertEqual(len(z["alerts"]), 1)
+        self.assertIn("ECHTE Abonnenten", z["alerts"][0])
+        self.assertEqual(z["requests"], [{"m": "PUT", "s": 200, "body": {"freigegeben": True}}])
+        self.assertTrue(z["status"].startswith("Echtversand: freigegeben"))
+        self.assertEqual(z["schalter"]["text"], "Echtversand sperren")
+        self.assertEqual(z["toast"], "Echtversand freigegeben")
+        self.assertTrue(newsletter.echtversand_freigegeben(m["id"]))
+
+    def test_abbrechen_im_dialog_aendert_nichts(self):
+        import newsletter
+        m = self.mandant("hilo", "HILO e. V.")
+        z = self.ops([{"op": "ablehnen"}, {"op": "klick"}])["schritte"][1]["zustand"]
+        self.assertEqual(z["requests"], [])
+        self.assertTrue(z["status"].startswith("Echtversand: gesperrt"))
+        self.assertFalse(newsletter.echtversand_freigegeben(m["id"]))
+
+    def test_sperren_sendet_false(self):
+        import newsletter
+        m = self.mandant("hilo", "HILO e. V.")
+        newsletter.echtversand_setzen(m["id"], True, "t")
+        o = self.ops([{"op": "klick"}])
+        self.assertTrue(o["start"]["status"].startswith("Echtversand: freigegeben"))
+        z = o["schritte"][0]["zustand"]
+        self.assertEqual(z["requests"], [{"m": "PUT", "s": 200, "body": {"freigegeben": False}}])
+        self.assertEqual(z["schalter"]["text"], "Echtversand freigeben")
+        self.assertFalse(newsletter.echtversand_freigegeben(m["id"]))
+
+
 class TestVersandRate(MN):
     """Mails pro Stunde im Reiter Versand (catrin #19195): Anzeige aus GET, gültiger PUT, ungültige Werte gesperrt, 400 zeigt die meldung am Feld."""
 
